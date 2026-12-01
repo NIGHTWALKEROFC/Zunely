@@ -7,7 +7,7 @@ Zunely is built by Mohammed Rinshan. This page explains what the app stores and 
 What we collect
 - Your Google name, email address and profile photo when you sign in.
 - The music taste you pick (genres and artists) so we can suggest songs.
-- Songs you like, and the time you were last active in the app, so the library syncs and we can count active users.
+- Songs you like and your playlists, and the time you were last active in the app, so the library syncs and we can count active users.
 - Your app version, so updates can be delivered.
 
 What we do not do
@@ -19,7 +19,7 @@ Where it is stored
 Your data is stored in Google Firebase (Authentication and Cloud Firestore). Music and artwork are loaded directly from third-party services (Audius, Jamendo, Openverse, Deezer), which see your IP address like any website would.
 
 Your choices
-You can change your taste or sign out anytime in Settings. Settings > Delete account removes your profile and liked songs from Zunely.
+You can change your taste or sign out anytime in Settings. Settings > Delete account removes your profile, liked songs and playlists from Zunely.
 
 Contact
 Message Mohammed Rinshan on Instagram (see Settings > About).
