@@ -11,7 +11,7 @@ class Config {
 
   static const googleWebClientId = '235653731528-tk2232amilnj53hrqd7jo3l3ognoj0at.apps.googleusercontent.com';
 
-  static const jamendoClientId = '';
+  static const jamendoClientId = 'daca300a';
 
   static const appName = 'Zunely';
   static const creator = 'Mohammed Rinshan';
