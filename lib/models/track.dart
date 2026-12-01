@@ -1,0 +1,45 @@
+class Track {
+  final String id;
+  final String title;
+  final String artist;
+  final String art;
+  final String url;
+  final String source;
+  final int seconds;
+
+  const Track({
+    required this.id,
+    required this.title,
+    required this.artist,
+    required this.art,
+    required this.url,
+    required this.source,
+    required this.seconds,
+  });
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'title': title,
+        'artist': artist,
+        'art': art,
+        'url': url,
+        'source': source,
+        'seconds': seconds,
+      };
+
+  factory Track.fromMap(Map<String, dynamic> m) => Track(
+        id: '${m['id']}',
+        title: '${m['title'] ?? ''}',
+        artist: '${m['artist'] ?? ''}',
+        art: '${m['art'] ?? ''}',
+        url: '${m['url'] ?? ''}',
+        source: '${m['source'] ?? ''}',
+        seconds: (m['seconds'] ?? 0) as int,
+      );
+}
+
+class ArtistPick {
+  final String name;
+  final String picture;
+  const ArtistPick(this.name, this.picture);
+}
