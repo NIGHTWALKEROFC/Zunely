@@ -1,7 +1,6 @@
 name: zunely
 description: Zunely - music app by Mohammed Rinshan
 publish_to: none
-# The number after + is the versionCode. Raise it on every release.
 version: 1.0.0+1
 
 environment:
