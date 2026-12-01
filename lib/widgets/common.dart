@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/track.dart';
 import '../services/player_service.dart';
 import '../services/user_service.dart';
+import 'track_actions.dart';
 
 String fmt(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 
@@ -49,7 +50,8 @@ class TrackTile extends StatelessWidget {
   final Track track;
   final List<Track> list;
   final int index;
-  const TrackTile({super.key, required this.track, required this.list, required this.index});
+  final VoidCallback? onRemove;
+  const TrackTile({super.key, required this.track, required this.list, required this.index, this.onRemove});
 
   @override
   Widget build(BuildContext context) {
@@ -60,8 +62,9 @@ class TrackTile extends StatelessWidget {
         final playing = PlayerService.i.current?.id == track.id;
         return InkWell(
           onTap: () => PlayerService.i.play(list, index),
+          onLongPress: () => showTrackActions(context, track, onRemove: onRemove),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+            padding: const EdgeInsets.fromLTRB(16, 8, 0, 8),
             decoration: BoxDecoration(
               color: playing ? cs.primary.withOpacity(0.10) : null,
               border: Border(bottom: BorderSide(color: cs.outlineVariant)),
@@ -82,6 +85,11 @@ class TrackTile extends StatelessWidget {
               ),
               if (track.seconds > 0) Text(fmt(track.seconds), style: mono(context)),
               LikeButton(track),
+              IconButton(
+                iconSize: 22,
+                onPressed: () => showTrackActions(context, track, onRemove: onRemove),
+                icon: Icon(Icons.more_vert, color: cs.onSurfaceVariant),
+              ),
             ]),
           ),
         );
@@ -124,6 +132,7 @@ class TrackCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return GestureDetector(
       onTap: () => PlayerService.i.play(list, index),
+      onLongPress: () => showTrackActions(context, track),
       child: SizedBox(
         width: 140,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
