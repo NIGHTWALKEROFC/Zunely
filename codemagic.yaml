@@ -1,0 +1,28 @@
+workflows:
+  zunely-apk:
+    name: Zunely release APK
+    instance_type: linux_x2
+    max_build_duration: 30
+    environment:
+      flutter: stable
+      android_signing:
+        - nightwalker_keystore
+    scripts:
+      - name: Get packages
+        script: flutter pub get
+      - name: Write key.properties
+        script: |
+          cat > android/key.properties <<EOT
+          storePassword=$CM_KEYSTORE_PASSWORD
+          keyPassword=$CM_KEY_PASSWORD
+          keyAlias=$CM_KEY_ALIAS
+          storeFile=$CM_KEYSTORE_PATH
+          EOT
+      - name: Print SHA-1 (add to Firebase)
+        script: |
+          keytool -list -v -keystore "$CM_KEYSTORE_PATH" -alias "$CM_KEY_ALIAS" \
+            -storepass "$CM_KEYSTORE_PASSWORD" | grep -E "SHA1|SHA256"
+      - name: Build small arm64 APK
+        script: flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/symbols
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk

@@ -1,0 +1,28 @@
+name: zunely
+description: Zunely - music app by Mohammed Rinshan
+publish_to: none
+# The number after + is the versionCode. Raise it on every release.
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  firebase_core: ^3.6.0
+  firebase_auth: ^5.3.1
+  cloud_firestore: ^5.4.4
+  google_sign_in: ^6.2.1
+  just_audio: ^0.9.40
+  just_audio_background: ^0.0.1-beta.13
+  http: ^1.2.2
+  shared_preferences: ^2.3.2
+  package_info_plus: ^8.0.2
+  permission_handler: ^11.3.1
+  open_filex: ^4.5.0
+  path_provider: ^2.1.4
+  url_launcher: ^6.3.0
+
+flutter:
+  uses-material-design: true
