@@ -2,14 +2,14 @@ import 'package:firebase_core/firebase_core.dart';
 
 class Config {
   static const firebase = FirebaseOptions(
-    apiKey: 'PASTE_API_KEY',
-    appId: 'PASTE_APP_ID',
-    messagingSenderId: 'PASTE_SENDER_ID',
-    projectId: 'PASTE_PROJECT_ID',
-    storageBucket: 'PASTE_PROJECT_ID.firebasestorage.app',
+    apiKey: 'AIzaSyDsdDsG7pkb0hhHWMth_98mntIFublT8i8',
+    appId: '1:235653731528:android:65080349fe843b731b81fd',
+    messagingSenderId: '235653731528',
+    projectId: 'zunely-ec7bc',
+    storageBucket: 'zunely-ec7bc.firebasestorage.app',
   );
 
-  static const googleWebClientId = 'PASTE_WEB_CLIENT_ID.apps.googleusercontent.com';
+  static const googleWebClientId = '235653731528-tk2232amilnj53hrqd7jo3l3ognoj0at.apps.googleusercontent.com';
 
   static const jamendoClientId = '';
 
