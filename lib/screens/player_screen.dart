@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import '../services/player_service.dart';
 import '../widgets/common.dart';
+import '../widgets/track_actions.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key});
@@ -43,6 +44,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     Text(t.artist, style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant)),
                   ]),
                 ),
+                IconButton(iconSize: 26, onPressed: () => showAddToPlaylist(context, t), icon: Icon(Icons.playlist_add, color: cs.onSurfaceVariant)),
                 LikeButton(t, size: 26),
               ]),
               const SizedBox(height: 8),
