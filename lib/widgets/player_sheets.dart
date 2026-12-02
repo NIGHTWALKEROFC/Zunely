@@ -1,0 +1,129 @@
+import 'package:flutter/material.dart';
+import '../services/player_service.dart';
+import '../services/settings_service.dart';
+import 'common.dart';
+
+void showSpeedSheet(BuildContext context) {
+  const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
+  showModalBottomSheet(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: ListenableBuilder(
+        listenable: SettingsService.i,
+        builder: (_, __) => Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Playback speed', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            ),
+          ),
+          for (final s in speeds)
+            ListTile(
+              title: Text(s == 1.0 ? 'Normal' : '${s}x'),
+              trailing: SettingsService.i.speed == s ? const Icon(Icons.check) : null,
+              onTap: () async {
+                await SettingsService.i.setSpeed(s);
+                await PlayerService.i.applySettings();
+                if (sheet.mounted) Navigator.pop(sheet);
+              },
+            ),
+        ]),
+      ),
+    ),
+  );
+}
+
+void showSleepSheet(BuildContext context) {
+  final ps = PlayerService.i;
+  showModalBottomSheet(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Sleep timer', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          ),
+        ),
+        if (ps.sleepAt != null || ps.sleepAfterSong)
+          ListTile(
+            leading: const Icon(Icons.timer_off_outlined),
+            title: const Text('Turn off timer'),
+            onTap: () {
+              ps.setSleep(null);
+              Navigator.pop(sheet);
+            },
+          ),
+        for (final m in [15, 30, 45, 60])
+          ListTile(
+            leading: const Icon(Icons.bedtime_outlined),
+            title: Text('$m minutes'),
+            onTap: () {
+              ps.setSleep(Duration(minutes: m));
+              Navigator.pop(sheet);
+            },
+          ),
+        ListTile(
+          leading: const Icon(Icons.music_note_outlined),
+          title: const Text('End of this song'),
+          onTap: () {
+            ps.setSleep(null, afterSong: true);
+            Navigator.pop(sheet);
+          },
+        ),
+      ]),
+    ),
+  );
+}
+
+void showQueueSheet(BuildContext context) {
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheet) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.7,
+      minChildSize: 0.4,
+      maxChildSize: 0.95,
+      builder: (_, controller) => ListenableBuilder(
+        listenable: PlayerService.i,
+        builder: (_, __) {
+          final ps = PlayerService.i;
+          final cs = Theme.of(context).colorScheme;
+          return Column(children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Up next', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              ),
+            ),
+            Expanded(
+              child: ListView.builder(
+                controller: controller,
+                itemCount: ps.queue.length,
+                itemBuilder: (_, i) {
+                  final t = ps.queue[i];
+                  final now = i == ps.index;
+                  return ListTile(
+                    leading: Cover(t.art, size: 44),
+                    title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontWeight: FontWeight.w600, color: now ? cs.primary : null)),
+                    subtitle: Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: now ? Icon(Icons.graphic_eq, color: cs.primary) : null,
+                    onTap: () => ps.jumpTo(i),
+                  );
+                },
+              ),
+            ),
+          ]);
+        },
+      ),
+    ),
+  );
+}
