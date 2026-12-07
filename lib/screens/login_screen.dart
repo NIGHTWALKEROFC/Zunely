@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/config.dart';
 import '../services/user_service.dart';
 import '../core/legal_text.dart';
+import '../widgets/logo.dart';
 import 'legal_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -35,11 +36,7 @@ class _LoginScreenState extends State<LoginScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 28),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Spacer(flex: 3),
-            Row(children: [
-              Container(width: 10, height: 10, decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle)),
-              const SizedBox(width: 8),
-              Text('REC', style: TextStyle(fontSize: 11, letterSpacing: 2, color: cs.onSurfaceVariant, fontWeight: FontWeight.w700)),
-            ]),
+            const ZunelyLogo(size: 72),
             const SizedBox(height: 14),
             const Text('Zunely', style: TextStyle(fontSize: 54, fontWeight: FontWeight.w800, letterSpacing: -2, height: 1)),
             const SizedBox(height: 12),

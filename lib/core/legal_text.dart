@@ -16,7 +16,7 @@ What we do not do
 - We do not run third-party ad networks.
 
 Where it is stored
-Your data is stored in Google Firebase (Authentication and Cloud Firestore). Music and artwork are loaded directly from third-party services (Audius, Jamendo, Openverse, Deezer), which see your IP address like any website would.
+Your data is stored in Google Firebase (Authentication and Cloud Firestore). Music, lyrics and artwork are loaded directly from third-party services (JioSaavn, YouTube, Audius, Jamendo, Openverse, Deezer, Apple), which see your IP address like any website would.
 
 Your choices
 You can change your taste or sign out anytime in Settings. Settings > Delete account removes your profile, liked songs and playlists from Zunely.
@@ -38,7 +38,7 @@ By using Zunely you agree to the following.
   static const disclaimer = '''
 Zunely does not host, upload or own any music.
 
-Songs, artwork and artist details are streamed from open third-party services such as Audius, Jamendo and Openverse. All rights belong to the artists.
+Songs, lyrics, artwork and artist details are streamed from third-party services such as JioSaavn, YouTube, Audius, Jamendo and Openverse. All rights belong to the artists and rights holders. Songs from JioSaavn and YouTube can only be streamed and cannot be downloaded.
 
 If you are a rights holder and want something removed, contact the owner of the source service, or message Mohammed Rinshan on Instagram and it will be looked at.
 

@@ -17,8 +17,8 @@ class ZunelyApp extends StatelessWidget {
           title: 'Zunely',
           debugShowCheckedModeBanner: false,
           themeMode: ThemeController.i.mode,
-          theme: buildTheme(false),
-          darkTheme: buildTheme(true),
+          theme: buildTheme(false, ThemeController.i.accent),
+          darkTheme: buildTheme(true, ThemeController.i.accent),
           home: const Gate(),
         ),
       );

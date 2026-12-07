@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import '../models/track.dart';
+import '../screens/artist_screen.dart';
+import '../services/music_api.dart';
+import '../services/player_service.dart';
+import '../services/download_service.dart';
 import '../services/user_service.dart';
 import 'common.dart';
 
@@ -75,6 +79,29 @@ void showAddToPlaylist(BuildContext context, Track track) {
   );
 }
 
+Future<void> toggleDownload(BuildContext context, Track track) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final ds = DownloadService.i;
+  if (ds.isDownloaded(track.id)) {
+    await ds.remove(track.id);
+    messenger.showSnackBar(const SnackBar(content: Text('Download removed')));
+    return;
+  }
+  messenger.showSnackBar(SnackBar(content: Text('Downloading ${track.title}')));
+  try {
+    await ds.download(track);
+    messenger.showSnackBar(SnackBar(content: Text('${track.title} is available offline')));
+  } catch (_) {
+    messenger.showSnackBar(const SnackBar(content: Text('Download failed. Try again.')));
+  }
+}
+
+Future<void> startRadio(BuildContext context, Track t) async {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Starting ${t.title} radio')));
+  final more = await MusicApi.related(t);
+  await PlayerService.i.play([t, ...more.where((x) => x.id != t.id)], 0);
+}
+
 void showTrackActions(BuildContext context, Track track, {VoidCallback? onRemove}) {
   showModalBottomSheet(
     context: context,
@@ -107,6 +134,51 @@ void showTrackActions(BuildContext context, Track track, {VoidCallback? onRemove
             showAddToPlaylist(context, track);
           },
         ),
+        ListTile(
+          leading: const Icon(Icons.playlist_play),
+          title: const Text('Play next'),
+          onTap: () {
+            Navigator.pop(sheet);
+            PlayerService.i.playNext(track);
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Will play next')));
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.queue),
+          title: const Text('Add to queue'),
+          onTap: () {
+            Navigator.pop(sheet);
+            PlayerService.i.addToQueue(track);
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Added to queue')));
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.radio),
+          title: const Text('Start song radio'),
+          onTap: () {
+            Navigator.pop(sheet);
+            startRadio(context, track);
+          },
+        ),
+        if (track.artist.isNotEmpty)
+          ListTile(
+            leading: const Icon(Icons.person_outline),
+            title: const Text('Go to artist'),
+            onTap: () {
+              Navigator.pop(sheet);
+              Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => ArtistScreen(name: track.artist, picture: track.art)));
+            },
+          ),
+        if (DownloadService.i.canDownload(track))
+          ListTile(
+            leading: Icon(DownloadService.i.isDownloaded(track.id) ? Icons.download_done : Icons.download_outlined),
+            title: Text(DownloadService.i.isDownloaded(track.id) ? 'Remove download' : 'Download for offline'),
+            onTap: () {
+              Navigator.pop(sheet);
+              toggleDownload(context, track);
+            },
+          ),
         if (onRemove != null)
           ListTile(
             leading: const Icon(Icons.remove_circle_outline),

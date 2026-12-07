@@ -65,6 +65,7 @@ class UserService {
         'email': user.email ?? '',
         'photo': user.photoURL ?? '',
         'genres': <String>[],
+        'languages': <String>[],
         'artists': <String>[],
         'onboarded': false,
         'createdAt': FieldValue.serverTimestamp(),
@@ -111,6 +112,16 @@ class UserService {
     return ref.id;
   }
 
+  static Future<String> createPlaylistWith(String name, List<Track> tracks) async {
+    final ref = await _playlists.add({
+      'name': name,
+      'tracks': [for (final t in tracks.take(500)) t.toMap()],
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    return ref.id;
+  }
+
   static Future<void> renamePlaylist(String id, String name) =>
       _playlists.doc(id).update({'name': name, 'updatedAt': FieldValue.serverTimestamp()});
 
@@ -120,6 +131,19 @@ class UserService {
         'tracks': FieldValue.arrayUnion([t.toMap()]),
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
+  static Future<void> reorderPlaylist(String id, int oldIndex, int newIndex) async {
+    final p = playlists.value.where((p) => p.id == id).firstOrNull;
+    if (p == null) return;
+    final list = [...p.tracks];
+    if (newIndex > oldIndex) newIndex -= 1;
+    final item = list.removeAt(oldIndex);
+    list.insert(newIndex, item);
+    await _playlists.doc(id).update({
+      'tracks': [for (final t in list) t.toMap()],
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
 
   static Future<void> removeFromPlaylist(String id, String trackId) async {
     final p = playlists.value.where((p) => p.id == id).firstOrNull;

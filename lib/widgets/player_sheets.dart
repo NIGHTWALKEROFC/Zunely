@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../services/player_service.dart';
 import '../services/settings_service.dart';
+import '../services/user_service.dart';
+import 'track_actions.dart';
 import 'common.dart';
 
 void showSpeedSheet(BuildContext context) {
@@ -96,12 +98,23 @@ void showQueueSheet(BuildContext context) {
           final ps = PlayerService.i;
           final cs = Theme.of(context).colorScheme;
           return Column(children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text('Up next', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 8, 8),
+              child: Row(children: [
+                const Expanded(
+                  child: Text('Up next', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    final name = await askName(sheet, title: 'Save queue as playlist');
+                    if (name == null) return;
+                    await UserService.createPlaylistWith(name, ps.queue);
+                    messenger.showSnackBar(SnackBar(content: Text('Saved $name')));
+                  },
+                  child: const Text('Save as playlist'),
+                ),
+              ]),
             ),
             Expanded(
               child: ListView.builder(
@@ -111,11 +124,11 @@ void showQueueSheet(BuildContext context) {
                   final t = ps.queue[i];
                   final now = i == ps.index;
                   return ListTile(
-                    leading: Cover(t.art, size: 44),
+                    leading: Cover(t.art, size: 46),
                     title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontWeight: FontWeight.w600, color: now ? cs.primary : null)),
+                        style: TextStyle(fontWeight: FontWeight.w700, color: now ? cs.primary : null)),
                     subtitle: Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    trailing: now ? Icon(Icons.graphic_eq, color: cs.primary) : null,
+                    trailing: now ? Icon(Icons.graphic_eq_rounded, color: cs.primary) : null,
                     onTap: () => ps.jumpTo(i),
                   );
                 },

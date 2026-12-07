@@ -61,42 +61,52 @@ class PlaylistScreen extends StatelessWidget {
                         textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
                   ),
                 )
-              : ListView.builder(
-                  itemCount: p.tracks.length + 1,
-                  itemBuilder: (_, i) {
-                    if (i == 0) {
-                      return Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                        child: Row(children: [
+              : Column(children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: Row(children: [
+                      Expanded(child: Text('${p.tracks.length} songs', style: mono(context, size: 13))),
+                      OutlinedButton.icon(
+                        onPressed: () => PlayerService.i.play([...p.tracks]..shuffle(), 0),
+                        icon: const Icon(Icons.shuffle, size: 18),
+                        label: const Text('Shuffle'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: () => PlayerService.i.play(p.tracks, 0),
+                        icon: const Icon(Icons.play_arrow),
+                        label: const Text('Play'),
+                      ),
+                    ]),
+                  ),
+                  Expanded(
+                    child: ReorderableListView.builder(
+                      buildDefaultDragHandles: false,
+                      itemCount: p.tracks.length,
+                      onReorder: (o, n) => UserService.reorderPlaylist(p.id, o, n),
+                      itemBuilder: (_, i) {
+                        final t = p.tracks[i];
+                        return Row(key: ValueKey('${t.id}#$i'), children: [
                           Expanded(
-                            child: Text('${p.tracks.length} songs', style: mono(context, size: 13)),
+                            child: TrackTile(
+                              track: t,
+                              list: p.tracks,
+                              index: i,
+                              onRemove: () => UserService.removeFromPlaylist(p.id, t.id),
+                            ),
                           ),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              final shuffled = [...p.tracks]..shuffle();
-                              PlayerService.i.play(shuffled, 0);
-                            },
-                            icon: const Icon(Icons.shuffle, size: 18),
-                            label: const Text('Shuffle'),
+                          ReorderableDragStartListener(
+                            index: i,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 0, 16, 0),
+                              child: Icon(Icons.drag_handle, color: cs.onSurfaceVariant),
+                            ),
                           ),
-                          const SizedBox(width: 8),
-                          FilledButton.icon(
-                            onPressed: () => PlayerService.i.play(p.tracks, 0),
-                            icon: const Icon(Icons.play_arrow),
-                            label: const Text('Play'),
-                          ),
-                        ]),
-                      );
-                    }
-                    final t = p.tracks[i - 1];
-                    return TrackTile(
-                      track: t,
-                      list: p.tracks,
-                      index: i - 1,
-                      onRemove: () => UserService.removeFromPlaylist(p.id, t.id),
-                    );
-                  },
-                ),
+                        ]);
+                      },
+                    ),
+                  ),
+                ]),
         );
       },
     );

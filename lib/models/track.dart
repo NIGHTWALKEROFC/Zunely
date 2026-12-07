@@ -6,6 +6,7 @@ class Track {
   final String url;
   final String source;
   final int seconds;
+  final String dl;
 
   const Track({
     required this.id,
@@ -15,7 +16,19 @@ class Track {
     required this.url,
     required this.source,
     required this.seconds,
+    this.dl = '',
   });
+
+  Track withArt(String url) => Track(
+        id: id,
+        title: title,
+        artist: artist,
+        art: url,
+        url: this.url,
+        source: source,
+        seconds: seconds,
+        dl: dl,
+      );
 
   Map<String, dynamic> toMap() => {
         'id': id,
@@ -25,6 +38,7 @@ class Track {
         'url': url,
         'source': source,
         'seconds': seconds,
+        'dl': dl,
       };
 
   factory Track.fromMap(Map<String, dynamic> m) => Track(
@@ -35,11 +49,13 @@ class Track {
         url: '${m['url'] ?? ''}',
         source: '${m['source'] ?? ''}',
         seconds: (m['seconds'] ?? 0) as int,
+        dl: '${m['dl'] ?? ''}',
       );
 }
 
 class ArtistPick {
   final String name;
   final String picture;
-  const ArtistPick(this.name, this.picture);
+  final String id;
+  const ArtistPick(this.name, this.picture, {this.id = ''});
 }
