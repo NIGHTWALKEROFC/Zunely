@@ -102,7 +102,7 @@ void showQueueSheet(BuildContext context) {
               padding: const EdgeInsets.fromLTRB(20, 0, 8, 8),
               child: Row(children: [
                 const Expanded(
-                  child: Text('Up next', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  child: Text('Queue', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 ),
                 TextButton(
                   onPressed: () async {
@@ -117,19 +117,36 @@ void showQueueSheet(BuildContext context) {
               ]),
             ),
             Expanded(
-              child: ListView.builder(
-                controller: controller,
+              child: ReorderableListView.builder(
+                scrollController: controller,
+                buildDefaultDragHandles: false,
                 itemCount: ps.queue.length,
+                onReorder: ps.moveInQueue,
                 itemBuilder: (_, i) {
                   final t = ps.queue[i];
                   final now = i == ps.index;
-                  return ListTile(
-                    leading: Cover(t.art, size: 46),
-                    title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontWeight: FontWeight.w700, color: now ? cs.primary : null)),
-                    subtitle: Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    trailing: now ? Icon(Icons.graphic_eq_rounded, color: cs.primary) : null,
-                    onTap: () => ps.jumpTo(i),
+                  return Dismissible(
+                    key: ValueKey('q$i-${t.id}'),
+                    direction: ps.queue.length > 1 ? DismissDirection.endToStart : DismissDirection.none,
+                    background: Container(
+                      color: cs.error.withOpacity(0.85),
+                      alignment: Alignment.centerRight,
+                      padding: const EdgeInsets.only(right: 24),
+                      child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+                    ),
+                    onDismissed: (_) => ps.removeFromQueue(i),
+                    child: ListTile(
+                      leading: Cover(t.art, size: 46),
+                      title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w700, color: now ? cs.primary : null)),
+                      subtitle: Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      trailing: ReorderableDragStartListener(
+                        index: i,
+                        child: Icon(now ? Icons.graphic_eq_rounded : Icons.drag_handle_rounded,
+                            color: now ? cs.primary : cs.onSurfaceVariant),
+                      ),
+                      onTap: () => ps.jumpTo(i),
+                    ),
                   );
                 },
               ),

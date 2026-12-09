@@ -30,7 +30,7 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
     final n = p.bands.length;
     for (var i = 0; i < n; i++) {
       final pos = n == 1 ? 0 : (i * (shape.length - 1) / (n - 1)).round();
-      await p.bands[i].setGain(shape[pos] * p.maxDecibel * 0.6);
+      await p.bands[i].setGain(shape[pos] * p.maxDecibels * 0.6);
     }
     _save(p);
   }
@@ -91,9 +91,9 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
                         ),
                         Expanded(
                           child: Slider(
-                            min: p.minDecibel,
-                            max: p.maxDecibel,
-                            value: (g.data ?? 0).clamp(p.minDecibel, p.maxDecibel),
+                            min: p.minDecibels,
+                            max: p.maxDecibels,
+                            value: (g.data ?? 0.0).clamp(p.minDecibels, p.maxDecibels).toDouble(),
                             onChanged: b.setGain,
                             onChangeEnd: (_) => _save(p),
                           ),

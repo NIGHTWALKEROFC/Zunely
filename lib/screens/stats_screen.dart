@@ -18,11 +18,11 @@ class _StatsScreenState extends State<StatsScreen> {
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: cs.surface,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: cs.outlineVariant),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(value, style: TextStyle(fontFamily: 'monospace', fontSize: 26, fontWeight: FontWeight.w700, color: cs.primary)),
+          Text(value, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: cs.primary)),
           const SizedBox(height: 2),
           Text(label, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
         ]),
@@ -53,16 +53,16 @@ class _StatsScreenState extends State<StatsScreen> {
           final st = s.data!;
           if (st.plays == 0) {
             return Center(
-              child: Text('Play some songs and your stats show up here.',
+              child: Text('Listen to a few songs and your stats will show up here.',
                   style: TextStyle(color: cs.onSurfaceVariant)),
             );
           }
-          final minutes = st.seconds ~/ 60;
+          final minutes = (st.seconds / 60).round();
           return ListView(padding: const EdgeInsets.all(16), children: [
             Row(children: [
-              _num(context, minutes >= 60 ? '${(minutes / 60).toStringAsFixed(1)} h' : '$minutes min', 'listened'),
+              _num(context, minutes >= 60 ? '${(minutes / 60).toStringAsFixed(1)} h' : '$minutes min', 'Listened'),
               const SizedBox(width: 12),
-              _num(context, '${st.plays}', 'plays'),
+              _num(context, '${st.plays}', st.plays == 1 ? 'Song played' : 'Songs played'),
             ]),
             const SizedBox(height: 24),
             const Text('Top artists', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
@@ -73,7 +73,7 @@ class _StatsScreenState extends State<StatsScreen> {
                 leading: Text('${i + 1}', style: mono(context, size: 14)),
                 title: Text(st.topArtists[i].key, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600)),
-                trailing: Text('${st.topArtists[i].value} plays', style: mono(context)),
+                trailing: Text(st.topArtists[i].value == 1 ? '1 play' : '${st.topArtists[i].value} plays', style: mono(context)),
               ),
             const SizedBox(height: 16),
             const Text('Top songs', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
@@ -85,7 +85,7 @@ class _StatsScreenState extends State<StatsScreen> {
                 title: Text(st.topSongs[i].title, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text(st.topSongs[i].artist, maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: Text('${st.topSongs[i].plays}x', style: mono(context)),
+                trailing: Text(st.topSongs[i].plays == 1 ? '1 play' : '${st.topSongs[i].plays} plays', style: mono(context)),
               ),
           ]);
         },

@@ -19,6 +19,17 @@ class Track {
     this.dl = '',
   });
 
+  Track copyWith({String? title, String? artist, String? art}) => Track(
+        id: id,
+        title: title ?? this.title,
+        artist: artist ?? this.artist,
+        art: art ?? this.art,
+        url: url,
+        source: source,
+        seconds: seconds,
+        dl: dl,
+      );
+
   Track withArt(String url) => Track(
         id: id,
         title: title,

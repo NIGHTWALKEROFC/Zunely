@@ -46,23 +46,36 @@ class YoutubeService {
     return a.isEmpty ? 'Unknown artist' : a;
   }
 
+  static Track? fromVideo(Video v, {bool filter = false}) {
+    final d = v.duration;
+    if (d == null) return null;
+    if (filter && (v.isLive || d.inSeconds < 60 || d.inSeconds > 720)) return null;
+    var title = _cleanTitle(v.title);
+    var artist = _cleanArtist(v.author);
+    final split = title.split(RegExp(r'\s+[-–]\s+'));
+    if (split.length == 2 && split[0].length <= 40 && split[1].isNotEmpty) {
+      artist = split[0].trim();
+      title = split[1].trim();
+    }
+    return Track(
+      id: 'yt:${v.id.value}',
+      title: title,
+      artist: artist,
+      art: v.thumbnails.highResUrl,
+      url: '',
+      seconds: d.inSeconds,
+      source: 'YouTube',
+    );
+  }
+
   static Future<List<Track>> search(String q, {int limit = 15}) async {
-    if (!SettingsService.i.useYoutube) return [];
     try {
       final r = await _yt.search.search(q).timeout(const Duration(seconds: 12));
       final out = <Track>[];
       for (final v in r) {
-        final d = v.duration;
-        if (v.isLive || d == null || d.inSeconds < 60 || d.inSeconds > 720) continue;
-        out.add(Track(
-          id: 'yt:${v.id.value}',
-          title: _cleanTitle(v.title),
-          artist: _cleanArtist(v.author),
-          art: v.thumbnails.highResUrl,
-          url: '',
-          seconds: d.inSeconds,
-          source: 'YouTube',
-        ));
+        final t = fromVideo(v, filter: true);
+        if (t == null) continue;
+        out.add(t);
         if (out.length >= limit) break;
       }
       return out;
@@ -80,8 +93,7 @@ class YoutubeService {
     final mp4 = all.where((s) => s.container == StreamContainer.mp4).toList();
     final pool = mp4.isNotEmpty ? mp4 : all;
     pool.sort((a, b) => a.bitrate.bitsPerSecond.compareTo(b.bitrate.bitsPerSecond));
-    final q = SettingsService.i.quality;
-    final pick = pool[((pool.length - 1) * q / (SettingsService.qualityRates.length - 1)).round()];
+    final pick = pool[((pool.length - 1) * SettingsService.i.qualityFraction).round()];
     final r = _Resolved(
       pick.url,
       pick.size.totalBytes,
@@ -93,6 +105,8 @@ class YoutubeService {
   }
 
   static void forget(String id) => _cache.remove(id);
+
+  static String get userAgent => _agent;
 
   static Future<List<Track>> related(Track t, {int limit = 15}) =>
       search('${t.artist} ${t.title}', limit: limit);

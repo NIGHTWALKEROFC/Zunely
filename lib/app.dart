@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'screens/login_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/shell.dart';
+import 'services/local_data.dart';
 import 'services/user_service.dart';
 import 'theme/app_theme.dart';
 
@@ -51,7 +52,12 @@ class SignedIn extends StatefulWidget {
 }
 
 class _SignedInState extends State<SignedIn> with WidgetsBindingObserver {
-  late final Future<void> _ready = UserService.ensure();
+  late final Future<void> _ready = _start();
+
+  Future<void> _start() async {
+    await LocalData.activate(UserService.user.uid);
+    await UserService.ensure();
+  }
   Timer? _beat;
 
   @override

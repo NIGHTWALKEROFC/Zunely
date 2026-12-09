@@ -11,7 +11,6 @@ import 'track_actions.dart';
 String fmt(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 
 TextStyle mono(BuildContext c, {double size = 12}) => TextStyle(
-      fontFamily: 'monospace',
       fontSize: size,
       color: Theme.of(c).colorScheme.onSurfaceVariant,
       fontFeatures: const [FontFeature.tabularFigures()],

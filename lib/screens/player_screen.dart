@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import '../services/player_service.dart';
+import '../services/share_service.dart';
 import '../services/settings_service.dart';
 import '../widgets/common.dart';
 import '../widgets/lyrics_sheet.dart';
@@ -30,7 +31,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
         final width = MediaQuery.of(context).size.width;
         final speed = SettingsService.i.speed;
         final sleeping = ps.sleepAt != null || ps.sleepAfterSong;
-        final hasLyrics = t.id.startsWith('saavn:');
         return Scaffold(
           extendBodyBehindAppBar: true,
           appBar: AppBar(
@@ -39,9 +39,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
             centerTitle: true,
             title: Column(mainAxisSize: MainAxisSize.min, children: [
               Text('PLAYING FROM', style: TextStyle(fontSize: 10, letterSpacing: 1.6, color: cs.onSurfaceVariant)),
-              Text(t.source, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+              const Text('Zunely', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
             ]),
             actions: [
+              IconButton(
+                onPressed: () => ShareService.shareSong(t),
+                icon: const Icon(Icons.ios_share_rounded),
+              ),
               IconButton(
                 onPressed: () => showTrackActions(context, t),
                 icon: const Icon(Icons.more_vert_rounded),
@@ -187,15 +191,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     ),
                   ]),
                   const SizedBox(height: 8),
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    _tool(
-                      Icons.speed_rounded,
-                      speed == 1.0 ? 'Speed' : '${speed}x',
-                      speed != 1.0,
-                      () => showSpeedSheet(context),
-                    ),
-                    _tool(Icons.bedtime_outlined, sleeping ? 'Sleep on' : 'Sleep', sleeping, () => showSleepSheet(context)),
-                    if (hasLyrics) _tool(Icons.lyrics_outlined, 'Lyrics', false, () => showLyricsSheet(context, t)),
+                  Row(children: [
+                    _tool(Icons.speed_rounded, speed == 1.0 ? 'Speed' : '${speed}x', speed != 1.0, () => showSpeedSheet(context)),
+                    _tool(Icons.bedtime_outlined, sleeping ? 'Timer on' : 'Sleep', sleeping, () => showSleepSheet(context)),
+                    _tool(Icons.lyrics_outlined, 'Lyrics', false, () => showLyricsSheet(context, t)),
                     _tool(Icons.queue_music_rounded, 'Queue', false, () => showQueueSheet(context)),
                   ]),
                   const SizedBox(height: 14),
@@ -210,11 +209,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Widget _tool(IconData icon, String label, bool on, VoidCallback onTap) {
     final cs = Theme.of(context).colorScheme;
-    return TextButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon, size: 20),
-      label: Text(label),
-      style: TextButton.styleFrom(foregroundColor: on ? cs.primary : cs.onSurfaceVariant),
+    final color = on ? cs.primary : cs.onSurfaceVariant;
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 24, color: color),
+            const SizedBox(height: 4),
+            Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color)),
+          ]),
+        ),
+      ),
     );
   }
 }

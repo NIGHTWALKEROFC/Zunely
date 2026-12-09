@@ -1,11 +1,15 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../core/catalog.dart';
 import '../core/config.dart';
 import '../models/collection.dart';
 import '../models/track.dart';
 import 'artwork_service.dart';
+import 'metadata_service.dart';
+import 'ranking.dart';
 import 'saavn_api.dart';
-import 'settings_service.dart';
+import 'suggest_service.dart';
+import 'taste_service.dart';
 import 'youtube_service.dart';
 
 class SearchBundle {
@@ -13,41 +17,40 @@ class SearchBundle {
   final List<ArtistPick> artists;
   final List<Collection> albums;
   final List<Collection> playlists;
-  const SearchBundle(this.tracks, this.artists, this.albums, this.playlists);
+  final String? corrected;
+  const SearchBundle(this.tracks, this.artists, this.albums, this.playlists, {this.corrected});
 
   bool get isEmpty => tracks.isEmpty && artists.isEmpty && albums.isEmpty && playlists.isEmpty;
+}
+
+class _Memo {
+  final Future<List<Track>> value;
+  final DateTime until;
+  _Memo(this.value, this.until);
 }
 
 class MusicApi {
   static const _audius = 'https://api.audius.co/v1';
   static const _jamendo = 'https://api.jamendo.com/v3.0';
-  static const _enough = 12;
+  static final Map<String, _Memo> _memo = {};
 
-  static const genres = [
-    'Pop', 'Hip-Hop/Rap', 'Rock', 'Electronic', 'R&B/Soul', 'Lo-Fi', 'Acoustic', 'Alternative',
-    'Indie', 'Bollywood', 'Devotional', 'Classical', 'Jazz', 'Blues', 'Country', 'Folk',
-    'Reggae', 'Dancehall', 'Latin', 'Afrobeats', 'K-Pop', 'J-Pop', 'Metal', 'Punk', 'Funk',
-    'Soundtrack', 'World', 'Ambient', 'House', 'Techno', 'Trance', 'Drum & Bass', 'Dubstep',
-    'Trap', 'Disco', 'Synthwave', 'Instrumental', 'Gospel', 'Sufi', 'Ghazal',
-  ];
+  static void clearCache() => _memo.clear();
 
-  static const moods = [
-    'Chill', 'Workout', 'Focus', 'Party', 'Sleep', 'Romance', 'Sad', 'Happy',
-    'Road trip', 'Morning', 'Gaming', 'Study', 'Rainy day', 'Throwback',
-  ];
+  static Future<List<Track>> _cached(String key, Future<List<Track>> Function() load, {int minutes = 25}) {
+    final hit = _memo[key];
+    if (hit != null && hit.until.isAfter(DateTime.now())) return hit.value;
+    final f = load();
+    _memo[key] = _Memo(f, DateTime.now().add(Duration(minutes: minutes)));
+    f.then((v) {
+      if (v.isEmpty) _memo.remove(key);
+    }).catchError((_) {
+      _memo.remove(key);
+    });
+    return f;
+  }
 
-  static const languages = [
-    'English', 'Hindi', 'Malayalam', 'Tamil', 'Telugu', 'Kannada', 'Punjabi', 'Bengali',
-    'Marathi', 'Gujarati', 'Bhojpuri', 'Urdu', 'Haryanvi', 'Rajasthani', 'Odia', 'Assamese',
-    'Arabic', 'Spanish', 'French', 'Portuguese', 'Korean', 'Japanese',
-  ];
-
-  static const _audiusGenres = {
-    'Electronic', 'Rock', 'Metal', 'Alternative', 'Hip-Hop/Rap', 'Experimental', 'Punk', 'Folk',
-    'Pop', 'Ambient', 'Soundtrack', 'World', 'Jazz', 'Acoustic', 'Funk', 'R&B/Soul', 'Devotional',
-    'Classical', 'Reggae', 'Country', 'Blues', 'Latin', 'Lo-Fi', 'Hyperpop', 'Dancehall',
-    'Techno', 'Trap', 'House', 'Disco', 'Trance', 'Dubstep', 'Drum & Bass',
-  };
+  static Future<List<Track>> _safe(Future<List<Track>> f, {int seconds = 9}) =>
+      f.timeout(Duration(seconds: seconds), onTimeout: () => <Track>[]).catchError((_) => <Track>[]);
 
   static String cleanTitle(String raw) {
     var t = raw.replaceAll(RegExp(r'\.(mp3|wav|ogg|flac|m4a)$', caseSensitive: false), '');
@@ -153,109 +156,172 @@ class MusicApi {
     ];
   }
 
-  static List<Track> _merge(List<List<Track>> lists) {
-    final seen = <String>{};
-    final out = <Track>[];
-    final longest = lists.fold<int>(0, (m, l) => l.length > m ? l.length : m);
-    for (var i = 0; i < longest; i++) {
-      for (final l in lists) {
-        if (i < l.length && seen.add('${l[i].title}|${l[i].artist}'.toLowerCase())) out.add(l[i]);
-      }
+  static Future<List<Track>> _archive(String q) async {
+    final j = await _get(Uri.https('archive.org', '/advancedsearch.php', {
+      'q': '($q) AND mediatype:audio',
+      'fl[]': 'identifier',
+      'rows': '6',
+      'sort[]': 'downloads desc',
+      'output': 'json',
+    }));
+    final docs = j is Map && j['response'] is Map ? (j['response'] as Map)['docs'] : null;
+    if (docs is! List) return [];
+    final jobs = <Future<Track?>>[];
+    for (final d in docs.take(6)) {
+      final id = '${(d as Map)['identifier']}';
+      jobs.add(() async {
+        final m = await _get(Uri.https('archive.org', '/metadata/$id'));
+        if (m is! Map || m['files'] is! List) return null;
+        final meta = m['metadata'] is Map ? m['metadata'] as Map : const {};
+        for (final f in m['files']) {
+          if (f is Map && '${f['name']}'.toLowerCase().endsWith('.mp3')) {
+            final link = 'https://archive.org/download/$id/${Uri.encodeComponent('${f['name']}')}';
+            return Track(
+              id: 'archive:$id',
+              title: cleanTitle('${f['title'] ?? meta['title'] ?? ''}'),
+              artist: cleanArtist('${f['creator'] ?? meta['creator'] ?? ''}'),
+              art: 'https://archive.org/services/img/$id',
+              url: link,
+              seconds: double.tryParse('${f['length']}')?.round() ?? 0,
+              source: 'Archive',
+              dl: link,
+            );
+          }
+        }
+        return null;
+      }());
     }
-    return out;
+    final done = await Future.wait(jobs);
+    return [
+      for (final t in done)
+        if (t != null) t
+    ];
   }
-
-  static List<Track> _priority(List<Track> first, List<List<Track>> rest) {
-    final seen = <String>{};
-    final out = <Track>[];
-    for (final t in first) {
-      if (seen.add('${t.title}|${t.artist}'.toLowerCase())) out.add(t);
-    }
-    for (final t in _merge(rest)) {
-      if (seen.add('${t.title}|${t.artist}'.toLowerCase())) out.add(t);
-    }
-    return out;
-  }
-
-  static Future<List<Track>> _saavnSearch(String q) =>
-      SettingsService.i.useSaavn ? SaavnApi.search(q) : Future.value(<Track>[]);
 
   static Future<List<Track>> searchYoutube(String q) => YoutubeService.search(q, limit: 20);
 
   static Future<List<Track>> trending({String? genre, String time = 'week'}) async {
-    if (genre != null && !_audiusGenres.contains(genre)) return search('$genre music');
-    final saavnF = SettingsService.i.useSaavn
-        ? (genre == null
-            ? SaavnApi.home().then((h) => h.trending)
-            : SaavnApi.search('${genre.split('/').first} songs'))
-        : Future.value(<Track>[]);
-    final audiusF = _audiusTrending(genre, time);
-    final jamendoF = genre != null
-        ? _jamendoList({'order': 'popularity_week', 'fuzzytags': genre.toLowerCase().split('/').first})
-        : jamendoPopular();
-    final saavn = await saavnF;
-    final others = [await audiusF, await jamendoF];
-    var out = _priority(saavn, others);
-    if (out.length < _enough) out = _merge([out, await _openverse(genre ?? 'music')]);
-    return ArtworkService.fill(out);
+    final home = await SaavnApi.home();
+    if (home.trending.length >= 6) return home.trending;
+    final extra = await _safe(_audiusTrending(genre, time));
+    return ArtworkService.fill(Ranking.interleave([home.trending, extra]));
   }
 
   static Future<List<Track>> search(String q) async {
-    final saavnF = _saavnSearch(q);
-    final audiusF = _audiusSearch(q);
-    final jamendoF = _jamendoList({'search': q});
+    final saavnF = _safe(SaavnApi.search(q, n: 30));
+    final ytF = _safe(YoutubeService.search(q, limit: 12), seconds: 8);
+    final audiusF = _safe(_audiusSearch(q));
+    final jamendoF = _safe(_jamendoList({'search': q}));
     final saavn = await saavnF;
-    var out = _priority(saavn, [await audiusF, await jamendoF]);
-    if (out.length < 10) {
-      final yt = await YoutubeService.search(q, limit: 12);
-      out = _priority(out, [yt]);
+    final yt = await ytF;
+    final audius = await audiusF;
+    final jamendo = await jamendoF;
+    var all = [...saavn, ...yt, ...audius, ...jamendo];
+    if (Ranking.dedupe(all).length < 8) {
+      all = [...all, ...await _safe(_archive(q), seconds: 10), ...await _safe(_openverse(q))];
     }
-    if (out.length < _enough) out = _merge([out, await _openverse(q)]);
-    return ArtworkService.fill(out);
+    final ranked = Ranking.rank(q, all).take(50).toList();
+    final polished = await MetadataService.fill(ranked);
+    return ArtworkService.fill(polished);
   }
 
-  static Future<SearchBundle> searchAll(String q) async {
-    final useSaavn = SettingsService.i.useSaavn;
+  static bool _weak(String q, List<Track> list) {
+    if (list.length < 4) return true;
+    final tokens = Ranking.norm(q).split(' ').where((e) => e.isNotEmpty).toList();
+    if (tokens.isEmpty) return false;
+    for (final t in list.take(5)) {
+      final hay = '${Ranking.norm(t.title)} ${Ranking.norm(t.artist)}';
+      final hit = tokens.where((w) => hay.contains(w)).length;
+      if (hit / tokens.length >= 0.6) return false;
+    }
+    return true;
+  }
+
+  static Future<SearchBundle> _bundle(String q, {String? corrected}) async {
     final tracksF = search(q);
-    final artistsF = useSaavn ? SaavnApi.searchArtists(q) : Future.value(<ArtistPick>[]);
-    final albumsF = useSaavn ? SaavnApi.searchAlbums(q) : Future.value(<Collection>[]);
-    final playlistsF = useSaavn ? SaavnApi.searchPlaylists(q) : Future.value(<Collection>[]);
-    return SearchBundle(await tracksF, await artistsF, await albumsF, await playlistsF);
+    final artistsF = SaavnApi.searchArtists(q);
+    final albumsF = SaavnApi.searchAlbums(q);
+    final playlistsF = SaavnApi.searchPlaylists(q);
+    return SearchBundle(await tracksF, await artistsF, await albumsF, await playlistsF, corrected: corrected);
+  }
+
+  static Future<SearchBundle> searchAll(String q, {bool allowCorrection = true}) async {
+    final first = await _bundle(q);
+    if (!allowCorrection || !_weak(q, first.tracks)) return first;
+    final fix = await SuggestService.correction(q);
+    if (fix == null) return first;
+    final second = await _bundle(fix, corrected: fix);
+    if (second.tracks.length >= first.tracks.length || first.isEmpty) return second;
+    return first;
+  }
+
+  static List<String> _saavnLangs(List<String> langs) {
+    final use = [
+      for (final l in langs)
+        if (SaavnApi.supported.contains(l.toLowerCase())) l.toLowerCase()
+    ];
+    return use.isEmpty ? ['english'] : use.take(3).toList();
+  }
+
+  static Future<List<Track>> genreFeed(String genre, List<String> langs, {int limit = 40}) {
+    final use = _saavnLangs(langs);
+    return _cached('genre:$genre:${use.join(',')}', () async {
+      final q = Catalog.query(genre);
+      final lists = await Future.wait([
+        for (final l in use) _safe(SaavnApi.playlistSongs('$l $q', take: 2), seconds: 14),
+        for (final l in use) _safe(SaavnApi.search('$l $q songs', n: 20)),
+      ]);
+      var out = Ranking.interleave(lists);
+      if (out.length < 8) {
+        out = Ranking.interleave([out, await _safe(YoutubeService.search('${use.first} $q songs', limit: 15))]);
+      }
+      out = out.where((t) => !TasteService.i.wasSkipped(t.id)).toList();
+      return ArtworkService.fill(out.take(limit).toList());
+    });
   }
 
   static Future<List<Track>> byLanguage(String language) async {
     final key = language.toLowerCase();
-    var out = <Track>[];
-    if (SettingsService.i.useSaavn && SaavnApi.supported.contains(key)) {
-      final h = await SaavnApi.home(langs: [key]);
-      out = h.trending;
-      if (out.length < 12) out = _priority(out, [await SaavnApi.search('$language songs')]);
+    if (SaavnApi.supported.contains(key)) {
+      return _cached('lang:$key', () async {
+        final h = await SaavnApi.home(langs: [key]);
+        final more = await _safe(SaavnApi.search('$language top songs', n: 30));
+        return Ranking.interleave([h.trending, more]).take(50).toList();
+      });
     }
-    if (out.length < 12) out = _priority(out, [await search('$language songs')]);
-    return out;
+    return _cached('lang:$key', () => _safe(YoutubeService.search('$language songs', limit: 25), seconds: 12));
   }
 
-  static Future<List<Track>> byMood(String mood) => search('$mood songs');
+  static Future<List<Track>> artistTop(String name, {int limit = 25}) {
+    return _cached('artist:${Ranking.norm(name)}:$limit', () async {
+      final found = await SaavnApi.searchArtists(name);
+      final want = Ranking.norm(name);
+      final match = found.where((a) => Ranking.norm(a.name) == want).firstOrNull ?? found.firstOrNull;
+      if (match != null) {
+        final songs = await SaavnApi.artistSongs(match.id, max: limit);
+        if (songs.isNotEmpty) return songs.take(limit).toList();
+      }
+      return _safe(YoutubeService.search(name, limit: limit));
+    });
+  }
+
+  static Future<List<Track>> artistMix(List<String> names, {Track? seed, int limit = 40}) async {
+    final lists = await Future.wait([for (final n in names) _safe(artistTop(n, limit: 20), seconds: 14)]);
+    final radio = seed == null ? <Track>[] : await _safe(related(seed), seconds: 12);
+    var out = Ranking.interleave([...lists, radio]);
+    out = out.where((t) => !TasteService.i.wasSkipped(t.id)).toList();
+    return out.take(limit).toList();
+  }
 
   static Future<List<Track>> related(Track t) async {
-    if (t.id.startsWith('saavn:')) {
-      final r = await SaavnApi.radio(t.id.substring(6));
-      if (r.isNotEmpty) return r;
+    var out = <Track>[];
+    if (t.id.startsWith('saavn:')) out = await SaavnApi.radio(t.id.substring(6));
+    if (out.length < 8) {
+      final first = Ranking.firstArtist(t.artist);
+      final unknown = first.isEmpty || first.toLowerCase().startsWith('unknown');
+      final more = unknown ? await search(t.title) : await artistTop(first, limit: 20);
+      out = Ranking.interleave([out, more]);
     }
-    if (t.id.startsWith('yt:')) {
-      final r = await YoutubeService.related(t);
-      if (r.isNotEmpty) return r;
-    }
-    final artist = t.artist.trim();
-    final unknown = artist.isEmpty || artist.toLowerCase().startsWith('unknown');
-    return search(unknown ? t.title : artist);
-  }
-
-  static Future<List<ArtistPick>> popularArtists() async {
-    final j = await _get(Uri.parse('https://api.deezer.com/chart/0/artists?limit=36'));
-    if (j == null || j['data'] is! List) return [];
-    return [
-      for (final a in j['data']) ArtistPick('${a['name']}', '${a['picture_medium'] ?? ''}')
-    ];
+    return out.where((x) => x.id != t.id && !TasteService.i.wasSkipped(x.id)).toList();
   }
 }

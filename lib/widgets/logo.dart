@@ -62,3 +62,10 @@ class _LogoPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _LogoPainter old) => old.tile != tile;
 }
+
+void paintZunelyMark(Canvas canvas, Rect rect) {
+  canvas.save();
+  canvas.translate(rect.left, rect.top);
+  const _LogoPainter(false).paint(canvas, rect.size);
+  canvas.restore();
+}

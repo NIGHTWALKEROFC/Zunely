@@ -7,6 +7,8 @@ import '../services/user_service.dart';
 import '../widgets/common.dart';
 import '../widgets/track_actions.dart';
 import 'collection_screen.dart';
+import 'import_screen.dart';
+import 'playlist_builder_screen.dart';
 import 'playlist_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -32,13 +34,45 @@ class _LibraryScreenState extends State<LibraryScreen> {
               child: Text('Your library', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -1)),
             ),
             IconButton(
-              onPressed: () async {
-                final name = await askName(context);
-                if (name != null) {
-                  await UserService.createPlaylist(name);
-                  if (mounted) setState(() => tab = 1);
-                }
-              },
+              onPressed: () => showModalBottomSheet(
+                context: context,
+                showDragHandle: true,
+                builder: (sheet) => SafeArea(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    ListTile(
+                      leading: const Icon(Icons.playlist_add_rounded),
+                      title: const Text('New playlist', style: TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: const Text('Start with an empty playlist'),
+                      onTap: () async {
+                        Navigator.pop(sheet);
+                        final name = await askName(context);
+                        if (name != null) {
+                          await UserService.createPlaylist(name);
+                          if (mounted) setState(() => tab = 1);
+                        }
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.download_for_offline_outlined),
+                      title: const Text('Import', style: TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: const Text('Spotify or YouTube playlist, or a shared code'),
+                      onTap: () {
+                        Navigator.pop(sheet);
+                        Navigator.push(context, MaterialPageRoute(builder: (_) => const ImportScreen()));
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.auto_awesome_rounded),
+                      title: const Text('Build for me', style: TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: const Text('Pick languages, genres and size'),
+                      onTap: () {
+                        Navigator.pop(sheet);
+                        Navigator.push(context, MaterialPageRoute(builder: (_) => const PlaylistBuilderScreen()));
+                      },
+                    ),
+                  ]),
+                ),
+              ),
               icon: const Icon(Icons.add_rounded, size: 28),
             ),
           ]),

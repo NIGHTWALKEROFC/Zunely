@@ -4,7 +4,7 @@ import '../models/track.dart';
 import '../screens/collection_screen.dart';
 import '../screens/playlist_screen.dart';
 import '../services/download_service.dart';
-import '../services/player_service.dart';
+import '../services/recommend_service.dart';
 import '../services/user_service.dart';
 import 'common.dart';
 import 'mix_cards.dart';
@@ -19,9 +19,10 @@ class _Quick {
 }
 
 class QuickGrid extends StatelessWidget {
-  const QuickGrid({super.key});
+  final List<MixSpec> mixes;
+  const QuickGrid({super.key, this.mixes = const []});
 
-  List<_Quick> _build(BuildContext context, List<Track> liked, List<Playlist> lists, List<Track> offline, List<Track> recent) {
+  List<_Quick> _build(BuildContext context, List<Track> liked, List<Playlist> lists, List<Track> offline) {
     final items = <_Quick>[
       _Quick('Liked songs', '', Icons.favorite_rounded, 3, () {
         Navigator.push(
@@ -39,9 +40,17 @@ class QuickGrid extends StatelessWidget {
         Navigator.push(context, MaterialPageRoute(builder: (_) => PlaylistScreen(id: p.id)));
       }));
     }
-    for (final t in recent) {
+    for (var i = 0; i < mixes.length; i++) {
       if (items.length >= 8) break;
-      items.add(_Quick(t.title, t.art, null, 0, () => PlayerService.i.play(recent, recent.indexOf(t))));
+      final m = mixes[i];
+      items.add(_Quick(m.title, '', Icons.auto_awesome_rounded, i + 4, () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => CollectionScreen(title: m.title, subtitle: m.subtitle, loader: m.loader),
+          ),
+        );
+      }));
     }
     return items.take(8).toList();
   }
@@ -55,10 +64,9 @@ class QuickGrid extends StatelessWidget {
         valueListenable: UserService.playlists,
         builder: (_, lists, __) => ListenableBuilder(
           listenable: DownloadService.i,
-          builder: (_, __) => FutureBuilder<List<Track>>(
-            future: RecentStore.load(),
-            builder: (_, s) {
-              final items = _build(context, liked, lists, DownloadService.i.tracks, s.data ?? []);
+          builder: (_, __) => Builder(
+            builder: (_) {
+              final items = _build(context, liked, lists, DownloadService.i.tracks);
               return Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 26),
                 child: GridView.builder(

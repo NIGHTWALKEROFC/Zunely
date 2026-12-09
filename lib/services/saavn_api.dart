@@ -1,20 +1,24 @@
 import 'dart:convert';
 import 'package:dart_des/dart_des.dart';
 import 'package:http/http.dart' as http;
+import '../core/catalog.dart';
 import '../models/collection.dart';
 import '../models/track.dart';
 import 'settings_service.dart';
+import 'suggest_service.dart';
 
 class SaavnHome {
   final List<Track> trending;
   final List<Collection> albums;
   final List<Collection> playlists;
   final List<Collection> charts;
+  final List<ArtistPick> artists;
   const SaavnHome({
     this.trending = const [],
     this.albums = const [],
     this.playlists = const [],
     this.charts = const [],
+    this.artists = const [],
   });
 }
 
@@ -218,7 +222,16 @@ class SaavnApi {
     final seen = albums.map((e) => e.id).toSet();
     albums.addAll(newAlbums.where((e) => seen.add(e.id)));
     final tracks = await songsByIds(ids.take(20).toList());
+    final recos = <ArtistPick>[];
+    if (j['artist_recos'] is List) {
+      for (final a in j['artist_recos']) {
+        if (a is Map && '${a['id']}'.isNotEmpty) {
+          recos.add(ArtistPick(_clean(a['name'] ?? a['title']), _image(a['image']), id: '${a['id']}'));
+        }
+      }
+    }
     return SaavnHome(
+      artists: recos,
       trending: tracks,
       albums: albums,
       playlists: _collections(j['top_playlists'], forceKind: 'playlist'),
@@ -228,8 +241,43 @@ class SaavnApi {
 
   static Future<List<Track>> search(String q, {int n = 25}) async {
     final j = await _call('search.getResults', {'q': q, 'p': '1', 'n': '$n'});
-    if (j is! Map) return [];
+    if (j is! Map) return _mirrorSearch(q, n);
     return _tracks(j['results']);
+  }
+
+  static Future<List<Track>> _mirrorSearch(String q, int n) async {
+    try {
+      final r = await http
+          .get(Uri.https('saavn.dev', '/api/search/songs', {'query': q, 'limit': '$n'}))
+          .timeout(const Duration(seconds: 10));
+      if (r.statusCode != 200) return [];
+      final j = jsonDecode(utf8.decode(r.bodyBytes));
+      final list = j is Map && j['data'] is Map ? (j['data'] as Map)['results'] : null;
+      if (list is! List) return [];
+      final out = <Track>[];
+      for (final m in list) {
+        if (m is! Map) continue;
+        final dl = m['downloadUrl'];
+        if (dl is! List || dl.isEmpty) continue;
+        final url = '${(dl.last as Map)['url']}'.replaceFirst('http://', 'https://');
+        final img = m['image'];
+        final art = img is List && img.isNotEmpty ? '${(img.last as Map)['url']}' : '';
+        final artists = m['artists'] is Map ? (m['artists'] as Map)['primary'] : null;
+        final names = artists is List ? [for (final a in artists) if (a is Map) _clean(a['name'])] : <String>[];
+        out.add(Track(
+          id: 'saavn:${m['id']}',
+          title: _clean(m['name']),
+          artist: names.isEmpty ? 'Unknown artist' : names.join(', '),
+          art: _image(art),
+          url: url,
+          seconds: int.tryParse('${m['duration']}') ?? 0,
+          source: 'JioSaavn',
+        ));
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
   }
 
   static Future<List<Collection>> searchAlbums(String q) async {
@@ -319,4 +367,163 @@ class SaavnApi {
     if (j is! Map) return '';
     return _clean(j['lyrics']).replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
   }
+
+  static Future<List<Suggestion>> autocomplete(String q) async {
+    final j = await _call('autocomplete.get', {'query': q});
+    if (j is! Map) return [];
+    final out = <Suggestion>[];
+    for (final key in ['topquery', 'songs', 'artists', 'albums']) {
+      final sec = j[key];
+      final data = sec is Map ? sec['data'] : null;
+      if (data is! List) continue;
+      for (final m in data.take(key == 'topquery' ? 1 : 3)) {
+        if (m is! Map) continue;
+        final title = _clean(m['title'] ?? m['name']);
+        if (title.isEmpty) continue;
+        final more = m['more_info'] is Map ? m['more_info'] as Map : const {};
+        final sub = key == 'artists' ? 'Artist' : key == 'albums' ? 'Album' : _clean(more['primary_artists'] ?? m['subtitle']);
+        out.add(Suggestion(title, subtitle: sub, art: _image(m['image']), kind: key == 'songs' ? 'song' : key));
+      }
+    }
+    return out;
+  }
+
+  static Future<List<Collection>> artistLatestAlbums(String id, {int n = 3}) async {
+    final j = await _call('artist.getArtistMoreAlbum', {
+      'artistId': id,
+      'page': '0',
+      'category': 'latest',
+      'sort_order': 'desc',
+    });
+    if (j is! Map) return [];
+    final top = j['topAlbums'];
+    final list = top is Map ? top['albums'] : j['albums'];
+    return _collections(list, forceKind: 'album').take(n).toList();
+  }
+
+  static Future<List<Track>> artistSongs(String id, {int max = 300}) async {
+    final out = <Track>[];
+    final seen = <String>{};
+    var page = 0;
+    while (out.length < max && page < 40) {
+      final batch = await Future.wait([for (var i = 0; i < 4; i++) _artistPage(id, page + i)]);
+      var added = 0;
+      for (final b in batch) {
+        for (final t in b) {
+          if (seen.add(t.id)) {
+            out.add(t);
+            added++;
+          }
+        }
+      }
+      if (added == 0) break;
+      page += 4;
+    }
+    return out;
+  }
+
+  static Future<List<Track>> _artistPage(String id, int page) async {
+    final j = await _call('artist.getArtistMoreSong', {
+      'artistId': id,
+      'page': '$page',
+      'sort_order': 'desc',
+      'category': 'popularity',
+    });
+    if (j is! Map) return [];
+    final top = j['topSongs'];
+    if (top is Map) return _tracks(top['songs']);
+    return _tracks(j['songs']);
+  }
+
+  static Future<List<Track>> playlistSongs(String q, {int take = 2}) async {
+    final found = await searchPlaylists(q);
+    if (found.isEmpty) return [];
+    final words = [for (final w in q.toLowerCase().split(' ')) if (w.length > 2) w];
+    final strong = found.where((c) {
+      final t = c.title.toLowerCase();
+      return words.every((w) => t.contains(w));
+    }).toList();
+    final weak = found.where((c) {
+      final t = c.title.toLowerCase();
+      return words.any((w) => t.contains(w));
+    }).toList();
+    final pick = (strong.isNotEmpty ? strong : weak.isNotEmpty ? weak : found).take(take).toList();
+    final lists = await Future.wait([for (final c in pick) playlist(c.id)]);
+    return [
+      for (final d in lists)
+        if (d != null) ...d.tracks
+    ];
+  }
+
+  static Future<List<ArtistPick>> discoverArtists(List<String> langs, List<String> genres) async {
+    final use = [
+      for (final l in langs)
+        if (supported.contains(l.toLowerCase())) l.toLowerCase()
+    ];
+    final picked = (use.isEmpty ? ['english'] : use).take(4).toList();
+    final lists = await Future.wait([for (final l in picked) _artistsFor(l, genres)]);
+    final out = <ArtistPick>[];
+    final seen = <String>{};
+    final longest = lists.fold<int>(0, (m, l) => l.length > m ? l.length : m);
+    for (var i = 0; i < longest; i++) {
+      for (final l in lists) {
+        if (i < l.length && seen.add(l[i].id)) out.add(l[i]);
+      }
+    }
+    return out.take(45).toList();
+  }
+
+  static Future<List<ArtistPick>> _artistsFor(String lang, List<String> genres) async {
+    final acc = <String, _Acc>{};
+    final home = await SaavnApi.home(langs: [lang]);
+    for (var i = 0; i < home.artists.length; i++) {
+      final a = home.artists[i];
+      acc.putIfAbsent(a.id, () => _Acc(a.id, a.name, a.picture)).w += 6.0 - i * 0.1;
+    }
+    final jobs = <Future<void>>[];
+    for (final c in home.charts.take(2)) {
+      jobs.add(() async {
+        final j = await _call('playlist.getDetails', {'listid': c.id, 'n': '50', 'p': '1'}, langs: [lang]);
+        if (j is Map) _collect(j['list'], acc, 1.0);
+      }());
+    }
+    for (final g in genres.take(4)) {
+      jobs.add(() async {
+        final j = await _call('search.getResults', {'q': '$lang ${Catalog.query(g)}', 'p': '1', 'n': '25'});
+        if (j is Map) _collect(j['results'], acc, 1.5);
+      }());
+    }
+    await Future.wait(jobs);
+    final list = acc.values.toList();
+    for (final a in list) {
+      if (a.image.isEmpty || a.image.contains('default')) a.w *= 0.2;
+    }
+    list.sort((a, b) => b.w.compareTo(a.w));
+    return [for (final a in list.take(24)) ArtistPick(a.name, a.image, id: a.id)];
+  }
+
+  static void _collect(Object? list, Map<String, _Acc> acc, double w) {
+    if (list is! List) return;
+    for (final s in list) {
+      if (s is! Map) continue;
+      final more = s['more_info'] is Map ? s['more_info'] as Map : const {};
+      final map = more['artistMap'];
+      if (map is! Map || map['primary_artists'] is! List) continue;
+      for (final a in map['primary_artists']) {
+        if (a is! Map) continue;
+        final id = '${a['id'] ?? ''}';
+        final name = _clean(a['name']);
+        if (id.isEmpty || name.isEmpty) continue;
+        acc.putIfAbsent(id, () => _Acc(id, name, _image(a['image']))).w += w;
+      }
+    }
+  }
+}
+
+class _Acc {
+  final String id;
+  final String name;
+  final String image;
+  double w = 0;
+  _Acc(this.id, this.name, this.image);
 }

@@ -16,10 +16,10 @@ What we do not do
 - We do not run third-party ad networks.
 
 Where it is stored
-Your data is stored in Google Firebase (Authentication and Cloud Firestore). Music, lyrics and artwork are loaded directly from third-party services (JioSaavn, YouTube, Audius, Jamendo, Openverse, Deezer, Apple), which see your IP address like any website would.
+Your data is stored in Google Firebase (Authentication and Cloud Firestore). Music, lyrics and artwork are loaded directly from third-party services (JioSaavn, YouTube, Audius, Jamendo, Openverse, Internet Archive, LRCLIB, MusicBrainz, Apple and Odesli), which see your IP address like any website would. Your listening history, search history and offline songs stay on your phone. A small backup (a few KB) of your taste, followed artists and settings is saved to your account so it comes back when you sign in again. Signing out keeps your data, and each account on a phone sees only its own.
 
 Your choices
-You can change your taste or sign out anytime in Settings. Settings > Delete account removes your profile, liked songs and playlists from Zunely.
+You can change your taste or sign out anytime in Settings. Settings > Delete account removes your profile, liked songs and playlists from Zunely and clears what that account saved on your phone.
 
 Contact
 Message Mohammed Rinshan on Instagram (see Settings > About).
@@ -38,7 +38,7 @@ By using Zunely you agree to the following.
   static const disclaimer = '''
 Zunely does not host, upload or own any music.
 
-Songs, lyrics, artwork and artist details are streamed from third-party services such as JioSaavn, YouTube, Audius, Jamendo and Openverse. All rights belong to the artists and rights holders. Songs from JioSaavn and YouTube can only be streamed and cannot be downloaded.
+Songs, lyrics, artwork and artist details are streamed from third-party services such as JioSaavn, YouTube, Audius, Jamendo and Openverse. All rights belong to the artists and rights holders. Songs you save for offline listening stay in the app's private storage on your phone for your own personal use. They cannot be exported or shared, and they are removed when you delete them, sign out, or delete your account.
 
 If you are a rights holder and want something removed, contact the owner of the source service, or message Mohammed Rinshan on Instagram and it will be looked at.
 

@@ -1,7 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../core/catalog.dart';
 import '../models/track.dart';
-import '../services/music_api.dart';
+import '../services/saavn_api.dart';
+import '../services/settings_service.dart';
+import 'import_screen.dart';
+import '../widgets/common.dart';
 import '../services/user_service.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -17,11 +21,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final Set<String> genres = {};
   final Set<String> artists = {};
   List<ArtistPick> pool = [];
+  List<ArtistPick>? found;
+  final _search = TextEditingController();
+  final _debounce = Debouncer(const Duration(milliseconds: 400));
+  String _poolKey = '';
+  bool loadingArtists = false;
   int step = 0;
   bool saving = false;
 
   late final List<String> steps =
-      widget.editing ? ['languages', 'genres', 'artists'] : ['name', 'languages', 'genres', 'artists'];
+      widget.editing
+          ? ['languages', 'genres', 'artists']
+          : ['name', 'languages', 'genres', 'artists', 'listening', 'offline', 'import'];
 
   @override
   void initState() {
@@ -37,8 +48,43 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         artists.addAll(List<String>.from(m['artists'] ?? []));
       });
     });
-    MusicApi.popularArtists().then((a) {
-      if (mounted) setState(() => pool = a);
+    if (widget.editing) {
+      Future.delayed(Duration.zero, () {
+        if (mounted && steps[step] == 'artists') _loadArtists();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _search.dispose();
+    _debounce.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadArtists() async {
+    final key = '${(languages.toList()..sort()).join(',')}|${(genres.toList()..sort()).join(',')}';
+    if (key == _poolKey && pool.isNotEmpty) return;
+    _poolKey = key;
+    setState(() => loadingArtists = true);
+    final list = await SaavnApi.discoverArtists(languages.toList(), genres.toList());
+    if (!mounted) return;
+    setState(() {
+      pool = list;
+      loadingArtists = false;
+    });
+  }
+
+  void _onSearch(String q) {
+    _debounce.cancel();
+    if (q.trim().isEmpty) {
+      setState(() => found = null);
+      return;
+    }
+    _debounce.run(() async {
+      final r = await SaavnApi.searchArtists(q.trim());
+      if (mounted) setState(() => found = r);
     });
   }
 
@@ -58,9 +104,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Future<void> _next() async {
     if (step < steps.length - 1) {
       setState(() => step++);
+      if (steps[step] == 'artists') _loadArtists();
       return;
     }
     setState(() => saving = true);
+    if (!widget.editing) await SettingsService.i.setOfflinePrompted();
     await UserService.doc.set({
       'name': _name.text.trim(),
       'languages': languages.toList(),
@@ -79,6 +127,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         return 'Which languages do you listen to?';
       case 'genres':
         return 'Pick at least 3 genres';
+      case 'listening':
+        return 'How do you like to listen?';
+      case 'offline':
+        return 'Offline and downloads';
+      case 'import':
+        return 'Bring your playlists';
       default:
         return 'Pick some artists you like';
     }
@@ -92,6 +146,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         return 'Pick one or more. Your home screen leans toward them.';
       case 'genres':
         return 'We use these to build your mixes. You can change them later in Settings.';
+      case 'listening':
+        return 'You can change all of this later in Settings.';
+      case 'offline':
+        return 'Choose what Zunely keeps on your phone for when you have no internet.';
+      case 'import':
+        return 'Optional. Move over playlists from Spotify or YouTube, or add a friend\'s shared playlist.';
       default:
         return 'Optional, but it makes suggestions better.';
     }
@@ -167,13 +227,199 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
       );
     }
-    if (s == 'languages') return _chips(MusicApi.languages, languages, cs);
-    if (s == 'genres') return _chips(MusicApi.genres, genres, cs);
+    if (s == 'languages') return _chips(Catalog.languages, languages, cs);
+    if (s == 'listening') return _listening(cs);
+    if (s == 'offline') return _offline(cs);
+    if (s == 'import') return _importStep(cs);
+    if (s == 'genres') {
+      return SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final e in Catalog.genreGroups.entries) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 10),
+              child: Text(e.key, style: TextStyle(fontWeight: FontWeight.w800, color: cs.onSurfaceVariant)),
+            ),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final o in e.value)
+                FilterChip(
+                  label: Text(o),
+                  selected: genres.contains(o),
+                  showCheckmark: false,
+                  selectedColor: cs.primary,
+                  labelStyle: TextStyle(
+                      color: genres.contains(o) ? cs.onPrimary : cs.onSurface, fontWeight: FontWeight.w600),
+                  onSelected: (v) => setState(() => v ? genres.add(o) : genres.remove(o)),
+                ),
+            ]),
+            const SizedBox(height: 14),
+          ],
+        ]),
+      );
+    }
+    final base = found ?? pool;
     final shown = [
-      ...artists.where((a) => !pool.any((p) => p.name == a)).map((a) => ArtistPick(a, '')),
-      ...pool,
+      if (found == null) ...artists.where((a) => !pool.any((p) => p.name == a)).map((a) => ArtistPick(a, '')),
+      ...base,
     ];
-    if (shown.isEmpty) return const Center(child: CircularProgressIndicator());
+    return Column(children: [
+      TextField(
+        controller: _search,
+        onChanged: _onSearch,
+        decoration: const InputDecoration(hintText: 'Search artists', prefixIcon: Icon(Icons.search_rounded)),
+      ),
+      const SizedBox(height: 14),
+      Expanded(child: _grid(shown, cs)),
+    ]);
+  }
+
+  Widget _pref(ColorScheme cs, IconData icon, String title, String sub, bool value, ValueChanged<bool> onChanged) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: SwitchListTile(
+        contentPadding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+        secondary: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(color: cs.primary.withOpacity(0.15), borderRadius: BorderRadius.circular(12)),
+          child: Icon(icon, color: cs.primary, size: 21),
+        ),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text(sub),
+        value: value,
+        onChanged: onChanged,
+      ),
+    );
+  }
+
+  Widget _listening(ColorScheme cs) {
+    return ListenableBuilder(
+      listenable: SettingsService.i,
+      builder: (_, __) {
+        final st = SettingsService.i;
+        return SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _pref(cs, Icons.wb_twilight_rounded, 'Time of day mixes', 'Calm mornings, energetic afternoons, relaxed nights',
+                st.timeMixes, st.setTimeMixes),
+            _pref(cs, Icons.all_inclusive_rounded, 'Autoplay', 'Keep playing similar songs when your queue ends',
+                st.autoplay, st.setAutoplay),
+            const SizedBox(height: 10),
+            const Text('Audio quality', style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (var i = 0; i < SettingsService.qualityNames.length; i++)
+                ChoiceChip(
+                  label: Text(SettingsService.qualityNames[i]),
+                  selected: st.quality == i,
+                  showCheckmark: false,
+                  labelStyle: TextStyle(fontWeight: FontWeight.w700, color: st.quality == i ? cs.onPrimary : cs.onSurface),
+                  onSelected: (_) => st.setQuality(i),
+                ),
+            ]),
+            const SizedBox(height: 8),
+            Text('Auto matches your connection.', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+            const SizedBox(height: 18),
+            Row(children: [
+              const Expanded(child: Text('Crossfade', style: TextStyle(fontWeight: FontWeight.w800))),
+              Text(st.crossfade == 0 ? 'Off' : '${st.crossfade} s', style: TextStyle(color: cs.onSurfaceVariant)),
+            ]),
+            Slider(
+              value: st.crossfade.toDouble(),
+              min: 0,
+              max: 12,
+              divisions: 12,
+              onChanged: (v) => st.setCrossfade(v.round()),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+
+  Widget _offline(ColorScheme cs) {
+    return ListenableBuilder(
+      listenable: SettingsService.i,
+      builder: (_, __) {
+        final st = SettingsService.i;
+        return SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _pref(cs, Icons.offline_pin_rounded, 'Offline mode', 'Save the songs you play on this phone', st.offlineMode,
+                (v) async {
+              await st.setOfflineMode(v);
+              await st.setOfflinePrompted();
+            }),
+            _pref(cs, Icons.favorite_border_rounded, 'Keep liked songs', 'Always available offline', st.keepLiked,
+                st.setKeepLiked),
+            _pref(cs, Icons.queue_music_rounded, 'Keep playlists', 'Always available offline', st.keepPlaylists,
+                st.setKeepPlaylists),
+            _pref(cs, Icons.wifi_rounded, 'Wi-Fi only', 'Download only when connected to Wi-Fi', st.wifiOnly, st.setWifiOnly),
+            const SizedBox(height: 10),
+            const Text('Storage limit', style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final mb in const [512, 1024, 2048, 4096])
+                ChoiceChip(
+                  label: Text(mb >= 1024 ? '${mb ~/ 1024} GB' : '$mb MB'),
+                  selected: st.storageLimitMb == mb,
+                  showCheckmark: false,
+                  labelStyle:
+                      TextStyle(fontWeight: FontWeight.w700, color: st.storageLimitMb == mb ? cs.onPrimary : cs.onSurface),
+                  onSelected: (_) => st.setStorageLimit(mb),
+                ),
+            ]),
+          ]),
+        );
+      },
+    );
+  }
+
+  Widget _importStep(ColorScheme cs) {
+    return Align(
+      alignment: Alignment.topLeft,
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: cs.outlineVariant),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(color: cs.primary.withOpacity(0.15), shape: BoxShape.circle),
+            child: Icon(Icons.download_for_offline_outlined, color: cs.primary),
+          ),
+          const SizedBox(height: 16),
+          const Text('Import a playlist', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          Text('Paste a Spotify or YouTube playlist link, or a code from a friend. You can do this anytime from Library.',
+              style: TextStyle(color: cs.onSurfaceVariant, height: 1.4)),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ImportScreen())),
+              icon: const Icon(Icons.link_rounded),
+              label: const Text('Import now'),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _grid(List<ArtistPick> shown, ColorScheme cs) {
+    if (loadingArtists) return const Center(child: CircularProgressIndicator());
+    if (shown.isEmpty) {
+      return Center(
+        child: Text('No artists found', style: TextStyle(color: cs.onSurfaceVariant)),
+      );
+    }
     return GridView.builder(
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 3, mainAxisSpacing: 14, crossAxisSpacing: 10, childAspectRatio: 0.78),

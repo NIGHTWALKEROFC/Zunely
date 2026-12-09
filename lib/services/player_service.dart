@@ -5,11 +5,16 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/track.dart';
+import 'account.dart';
+import 'connectivity_service.dart';
 import 'download_service.dart';
+import 'history_service.dart';
+import 'widget_service.dart';
 import 'music_api.dart';
 import 'saavn_api.dart';
 import 'settings_service.dart';
 import 'stats_service.dart';
+import 'taste_service.dart';
 import 'youtube_service.dart';
 
 class PlayerService extends ChangeNotifier {
@@ -17,6 +22,7 @@ class PlayerService extends ChangeNotifier {
   static final i = PlayerService._();
 
   final equalizer = AndroidEqualizer();
+  final notice = ValueNotifier<String?>(null);
 
   late final AudioPlayer player = AudioPlayer(
     audioPipeline: AudioPipeline(androidAudioEffects: [equalizer]),
@@ -36,30 +42,123 @@ class PlayerService extends ChangeNotifier {
   ConcatenatingAudioSource? _concat;
   bool _extending = false;
   Timer? _sleepTimer;
+  Timer? _ticker;
   DateTime? sleepAt;
   bool sleepAfterSong = false;
+  Track? _tracking;
+  int _heard = 0;
+  Timer? _fader;
+  double _volume = 1;
+  int _saveTick = 0;
 
   Track? get current => queue.isEmpty ? null : queue[index.clamp(0, queue.length - 1)];
 
   void init() {
-    player.currentIndexStream.listen((i) {
-      if (i != null && i < queue.length) {
-        index = i;
-        notifyListeners();
-        RecentStore.add(queue[i]);
-        StatsStore.record(queue[i]);
-        if (sleepAfterSong) {
-          sleepAfterSong = false;
-          player.pause();
-        }
-        _maybeExtend();
-      }
+    player.currentIndexStream.listen(_onIndex);
+    player.playerStateStream.listen(_onState);
+    player.playbackEventStream.listen((_) {}, onError: _onError);
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_tracking != null && player.playing && player.processingState == ProcessingState.ready) _heard++;
+      if (player.playing && ++_saveTick % 5 == 0) _saveResume();
     });
-    player.playerStateStream.listen((_) => notifyListeners());
-    player.playbackEventStream.listen((_) {}, onError: (Object e, StackTrace st) {
-      if (player.hasNext) player.seekToNext();
-    });
+    _fader = Timer.periodic(const Duration(milliseconds: 350), (_) => _fade());
     applySettings();
+  }
+
+  void _onIndex(int? i) {
+    if (i == null || i >= queue.length) return;
+    if (_tracking?.id != queue[i].id) _finish();
+    index = i;
+    final t = queue[i];
+    if (_tracking == null) {
+      _tracking = t;
+      _heard = 0;
+      RecentStore.add(t);
+    }
+    notifyListeners();
+    if (sleepAfterSong) {
+      sleepAfterSong = false;
+      player.pause();
+    }
+    _cacheCurrent(t);
+    _extend(force: false);
+    WidgetService.update(t, player.playing);
+    _saveResume();
+  }
+
+  void _fade() {
+    final cf = SettingsService.i.crossfade;
+    if (cf == 0 || !player.playing) {
+      if (_volume != 1) {
+        _volume = 1;
+        player.setVolume(1);
+      }
+      return;
+    }
+    final dur = player.duration;
+    if (dur == null) return;
+    final pos = player.position.inMilliseconds;
+    final fade = cf * 1000;
+    var v = 1.0;
+    final left = dur.inMilliseconds - pos;
+    if (left < fade && index < queue.length - 1) v = (left / fade).clamp(0.0, 1.0);
+    if (pos < fade) v = v < pos / fade ? v : (pos / fade).clamp(0.15, 1.0);
+    if ((v - _volume).abs() > 0.04) {
+      _volume = v;
+      player.setVolume(v);
+    }
+  }
+
+  void _onState(PlayerState s) {
+    notifyListeners();
+    if (current != null) WidgetService.update(current!, s.playing);
+    if (!s.playing) _saveResume();
+    if (s.processingState == ProcessingState.completed) {
+      _finish();
+      _atEnd();
+    }
+  }
+
+  Future<void> _onError(Object e, StackTrace st) async {
+    final next = (player.currentIndex ?? index) + 1;
+    if (next < queue.length) {
+      try {
+        await player.seek(Duration.zero, index: next);
+        player.play();
+      } catch (_) {}
+    }
+  }
+
+  void _finish() {
+    final t = _tracking;
+    if (t == null) return;
+    final heard = _heard;
+    _tracking = null;
+    _heard = 0;
+    final length = t.seconds > 0 ? t.seconds : 180;
+    if (heard >= 10 && (heard >= 30 || heard >= length * 0.5)) {
+      StatsStore.record(t, heard);
+      HistoryService.add(t);
+      TasteService.i.played(t);
+    } else if (heard < 10) {
+      TasteService.i.skipped(t);
+    }
+  }
+
+  void _cacheCurrent(Track t) {
+    if (SettingsService.i.offlineMode && ConnectivityService.i.online) DownloadService.i.cache(t);
+  }
+
+  Future<void> _atEnd() async {
+    if (!SettingsService.i.autoplay || queue.isEmpty || _concat == null) return;
+    await _extend(force: true);
+    final next = index + 1;
+    if (next < queue.length) {
+      try {
+        await player.seek(Duration.zero, index: next);
+        player.play();
+      } catch (_) {}
+    }
   }
 
   Future<void> applySettings() async {
@@ -85,6 +184,8 @@ class PlayerService extends ChangeNotifier {
       id: t.id,
       title: t.title,
       artist: t.artist,
+      album: 'Zunely',
+      duration: t.seconds > 0 ? Duration(seconds: t.seconds) : null,
       artUri: t.art.isEmpty ? null : Uri.parse(t.art),
     );
     final local = DownloadService.i.pathFor(t.id);
@@ -94,18 +195,33 @@ class PlayerService extends ChangeNotifier {
   }
 
   Future<void> play(List<Track> list, int start) async {
-    queue = [...list];
-    index = start;
+    var tracks = [...list];
+    var from = start.clamp(0, tracks.isEmpty ? 0 : tracks.length - 1);
+    if (!ConnectivityService.i.online) {
+      final wanted = tracks.isEmpty ? null : tracks[from].id;
+      tracks = [for (final t in tracks) if (DownloadService.i.isDownloaded(t.id)) t];
+      if (tracks.isEmpty) {
+        notice.value = 'You are offline. Only downloaded songs can play.';
+        return;
+      }
+      final at = tracks.indexWhere((t) => t.id == wanted);
+      from = at < 0 ? 0 : at;
+    }
+    if (tracks.isEmpty) return;
+    _finish();
+    queue = tracks;
+    index = from;
     _extending = false;
     notifyListeners();
     try {
       _concat = ConcatenatingAudioSource(children: [for (final t in queue) _source(t)]);
-      await player.setAudioSource(_concat!, initialIndex: start);
+      await player.setAudioSource(_concat!, initialIndex: from);
       player.play();
       applySettings();
       applyEqualizer();
     } catch (e) {
       debugPrint('play error: $e');
+      _onError(e, StackTrace.current);
     }
   }
 
@@ -137,12 +253,13 @@ class PlayerService extends ChangeNotifier {
 
   void toggle() => player.playing ? player.pause() : player.play();
 
-  Future<void> _maybeExtend() async {
+  Future<void> _extend({required bool force}) async {
     if (!SettingsService.i.autoplay || _extending || queue.isEmpty || _concat == null) return;
-    if (index < queue.length - 2) return;
+    if (!force && index < queue.length - 2) return;
+    if (!ConnectivityService.i.online) return;
     _extending = true;
     try {
-      final more = await MusicApi.related(queue.last);
+      final more = await MusicApi.related(queue[index.clamp(0, queue.length - 1)]);
       final have = queue.map((t) => t.id).toSet();
       final fresh = more.where((t) => !have.contains(t.id)).take(15).toList();
       if (fresh.isNotEmpty) {
@@ -168,10 +285,82 @@ class PlayerService extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  Future<void> moveInQueue(int from, int to) async {
+    if (_concat == null || from == to) return;
+    var target = to;
+    if (target > from) target -= 1;
+    final t = queue.removeAt(from);
+    queue.insert(target, t);
+    await _concat!.move(from, target);
+    notifyListeners();
+  }
+
+  Future<void> removeFromQueue(int i) async {
+    if (_concat == null || queue.length <= 1 || i < 0 || i >= queue.length) return;
+    queue.removeAt(i);
+    await _concat!.removeAt(i);
+    notifyListeners();
+  }
+
+  String get _resumeKey => Account.key('resume_v1');
+
+  Future<void> _saveResume() async {
+    if (queue.isEmpty) return;
+    final from = (index - 5).clamp(0, queue.length - 1);
+    final slice = queue.skip(from).take(60).toList();
+    final p = await SharedPreferences.getInstance();
+    await p.setString(
+      _resumeKey,
+      jsonEncode({'q': [for (final t in slice) t.toMap()], 'i': index - from, 'p': player.position.inMilliseconds}),
+    );
+  }
+
+  Future<void> restore() async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_resumeKey);
+    if (raw == null) return;
+    try {
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      var tracks = [for (final x in (m['q'] as List)) Track.fromMap(Map<String, dynamic>.from(x as Map))];
+      var at = (m['i'] as int).clamp(0, tracks.isEmpty ? 0 : tracks.length - 1);
+      var pos = m['p'] as int;
+      if (!ConnectivityService.i.online) {
+        final wanted = tracks.isEmpty ? null : tracks[at].id;
+        tracks = [for (final t in tracks) if (DownloadService.i.isDownloaded(t.id)) t];
+        final found = tracks.indexWhere((t) => t.id == wanted);
+        at = found < 0 ? 0 : found;
+        if (found < 0) pos = 0;
+      }
+      if (tracks.isEmpty) return;
+      queue = tracks;
+      index = at;
+      notifyListeners();
+      _concat = ConcatenatingAudioSource(children: [for (final t in queue) _source(t)]);
+      await player.setAudioSource(_concat!, initialIndex: at, initialPosition: Duration(milliseconds: pos));
+      applySettings();
+    } catch (_) {
+      queue = [];
+      _concat = null;
+      notifyListeners();
+    }
+  }
+
+  Future<void> reset() async {
+    _finish();
+    queue = [];
+    index = 0;
+    _concat = null;
+    notifyListeners();
+    try {
+      await player.stop();
+    } catch (_) {}
+    WidgetService.clear();
+  }
 }
 
 class RecentStore {
-  static const _key = 'recent_tracks';
+  static String get _key => Account.key('recent_tracks');
 
   static Future<List<Track>> load() async {
     final p = await SharedPreferences.getInstance();

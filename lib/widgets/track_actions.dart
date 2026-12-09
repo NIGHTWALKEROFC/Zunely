@@ -1,34 +1,27 @@
 import 'package:flutter/material.dart';
+import '../models/playlist.dart';
 import '../models/track.dart';
 import '../screens/artist_screen.dart';
+import '../screens/name_screen.dart';
 import '../services/music_api.dart';
 import '../services/player_service.dart';
 import '../services/download_service.dart';
 import '../services/user_service.dart';
+import '../services/ranking.dart';
+import '../services/share_service.dart';
 import 'common.dart';
 
-Future<String?> askName(BuildContext context, {String title = 'New playlist', String initial = ''}) async {
-  final c = TextEditingController(text: initial);
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (d) => AlertDialog(
-      title: Text(title),
-      content: TextField(
-        controller: c,
-        autofocus: true,
-        maxLength: 60,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: const InputDecoration(hintText: 'Playlist name', counterText: ''),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Save')),
-      ],
-    ),
-  );
-  final name = c.text.trim();
-  return ok == true && name.isNotEmpty ? name : null;
-}
+Future<String?> askName(
+  BuildContext context, {
+  String title = 'Give your playlist a name',
+  String initial = '',
+  String hint = 'My playlist',
+  String action = 'Create',
+}) =>
+    Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => NameScreen(title: title, hint: hint, action: action, initial: initial)),
+    );
 
 void showAddToPlaylist(BuildContext context, Track track) {
   final messenger = ScaffoldMessenger.of(context);
@@ -90,7 +83,7 @@ Future<void> toggleDownload(BuildContext context, Track track) async {
   messenger.showSnackBar(SnackBar(content: Text('Downloading ${track.title}')));
   try {
     await ds.download(track);
-    messenger.showSnackBar(SnackBar(content: Text('${track.title} is available offline')));
+    messenger.showSnackBar(SnackBar(content: Text('${track.title} downloaded')));
   } catch (_) {
     messenger.showSnackBar(const SnackBar(content: Text('Download failed. Try again.')));
   }
@@ -135,6 +128,14 @@ void showTrackActions(BuildContext context, Track track, {VoidCallback? onRemove
           },
         ),
         ListTile(
+          leading: const Icon(Icons.ios_share_rounded),
+          title: const Text('Share'),
+          onTap: () {
+            Navigator.pop(sheet);
+            ShareService.shareSong(track);
+          },
+        ),
+        ListTile(
           leading: const Icon(Icons.playlist_play),
           title: const Text('Play next'),
           onTap: () {
@@ -166,14 +167,16 @@ void showTrackActions(BuildContext context, Track track, {VoidCallback? onRemove
             title: const Text('Go to artist'),
             onTap: () {
               Navigator.pop(sheet);
-              Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => ArtistScreen(name: track.artist, picture: track.art)));
+              Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => ArtistScreen(name: Ranking.firstArtist(track.artist), picture: '')));
             },
           ),
         if (DownloadService.i.canDownload(track))
           ListTile(
-            leading: Icon(DownloadService.i.isDownloaded(track.id) ? Icons.download_done : Icons.download_outlined),
-            title: Text(DownloadService.i.isDownloaded(track.id) ? 'Remove download' : 'Download for offline'),
+            leading: Icon(DownloadService.i.isDownloaded(track.id) ? Icons.download_done_rounded : Icons.download_rounded),
+            title: Text(DownloadService.i.isDownloaded(track.id) ? 'Remove download' : 'Download'),
             onTap: () {
               Navigator.pop(sheet);
               toggleDownload(context, track);
@@ -189,6 +192,51 @@ void showTrackActions(BuildContext context, Track track, {VoidCallback? onRemove
             },
           ),
       ]),
+    ),
+  );
+}
+
+Future<void> showAddManyToPlaylist(BuildContext context, List<Track> tracks, {String name = ''}) {
+  final messenger = ScaffoldMessenger.of(context);
+  return showModalBottomSheet(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheet) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(sheet).size.height * 0.7),
+        child: ValueListenableBuilder<List<Playlist>>(
+          valueListenable: UserService.playlists,
+          builder: (_, lists, __) => ListView(shrinkWrap: true, children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(22, 0, 22, 8),
+              child: Text('Add to playlist', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.add_rounded),
+              title: const Text('New playlist', style: TextStyle(fontWeight: FontWeight.w700)),
+              onTap: () async {
+                final n = await askName(sheet, initial: name, action: 'Create');
+                if (n == null) return;
+                await UserService.createPlaylistWith(n, tracks);
+                if (sheet.mounted) Navigator.pop(sheet);
+                messenger.showSnackBar(SnackBar(content: Text('Saved ${tracks.length} songs to $n')));
+              },
+            ),
+            for (final p in lists)
+              ListTile(
+                leading: const Icon(Icons.queue_music_rounded),
+                title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text('${p.tracks.length} songs'),
+                onTap: () async {
+                  final n = await UserService.addTracksToPlaylist(p.id, tracks);
+                  if (sheet.mounted) Navigator.pop(sheet);
+                  messenger.showSnackBar(SnackBar(content: Text('Added $n songs to ${p.name}')));
+                },
+              ),
+          ]),
+        ),
+      ),
     ),
   );
 }

@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../core/catalog.dart';
 import '../models/collection.dart';
 import '../models/track.dart';
 import '../services/music_api.dart';
 import '../services/player_service.dart';
 import '../services/settings_service.dart';
+import '../services/suggest_service.dart';
+import '../services/user_service.dart';
 import '../widgets/common.dart';
 import '../widgets/mix_cards.dart';
 import 'artist_screen.dart';
@@ -23,6 +26,8 @@ class _SearchScreenState extends State<SearchScreen> {
   SearchBundle? bundle;
   List<Track>? youtube;
   List<String> history = [];
+  List<Suggestion> suggestions = [];
+  final _suggestDebounce = Debouncer(const Duration(milliseconds: 180));
   String query = '';
   int filter = 0;
   bool loading = false;
@@ -53,17 +58,25 @@ class _SearchScreenState extends State<SearchScreen> {
     _debounce.cancel();
     setState(() {});
     if (q.trim().isEmpty) {
+      _suggestDebounce.cancel();
+      suggestions = [];
       _reset();
       return;
     }
-    _debounce.run(() => _search(q.trim()));
+    _suggestDebounce.run(() async {
+      final list = await SuggestService.live(q.trim());
+      if (mounted && _c.text.trim() == q.trim()) setState(() => suggestions = list);
+    });
   }
 
   Future<void> _search(String q) async {
+    _suggestDebounce.cancel();
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       loading = true;
       query = q;
       youtube = null;
+      suggestions = [];
     });
     final r = await MusicApi.searchAll(q);
     if (!r.isEmpty) await SearchHistory.add(q);
@@ -73,6 +86,12 @@ class _SearchScreenState extends State<SearchScreen> {
         loading = false;
       });
     }
+  }
+
+  void _pickSuggestion(Suggestion s) {
+    _c.text = s.text;
+    _c.selection = TextSelection.collapsed(offset: s.text.length);
+    _search(s.text);
   }
 
   Future<void> _pickFilter(int i) async {
@@ -87,8 +106,15 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void dispose() {
     _debounce.cancel();
+    _suggestDebounce.cancel();
     _c.dispose();
     super.dispose();
+  }
+
+  Future<List<Track>> _genre(String g) async {
+    final m = await UserService.doc.get();
+    final langs = List<String>.from(m.data()?['languages'] ?? []);
+    return MusicApi.genreFeed(g, langs);
   }
 
   void _open(String title, Future<List<Track>> Function() loader) => Navigator.push(
@@ -233,8 +259,36 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
+  Widget _suggestionList(ColorScheme cs) {
+    return ListView.builder(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      itemCount: suggestions.length,
+      itemBuilder: (_, i) {
+        final s = suggestions[i];
+        final rich = s.art.isNotEmpty;
+        return ListTile(
+          leading: rich
+              ? Cover(s.art, size: 44, radius: s.kind == 'artists' ? 22 : 8)
+              : Icon(Icons.search_rounded, color: cs.onSurfaceVariant),
+          title: Text(s.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: s.subtitle.isEmpty ? null : Text(s.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: IconButton(
+            icon: Icon(Icons.north_west_rounded, size: 18, color: cs.onSurfaceVariant),
+            onPressed: () {
+              _c.text = s.text;
+              _c.selection = TextSelection.collapsed(offset: s.text.length);
+              _onChanged(s.text);
+            },
+          ),
+          onTap: () => _pickSuggestion(s),
+        );
+      },
+    );
+  }
+
   Widget _body(ColorScheme cs) {
     if (loading) return const Center(child: CircularProgressIndicator());
+    if (suggestions.isNotEmpty && _c.text.trim().isNotEmpty) return _suggestionList(cs);
     final b = bundle;
     if (b != null) {
       if (b.isEmpty) return _empty(cs, 'Nothing found for "$query"');
@@ -260,13 +314,20 @@ class _SearchScreenState extends State<SearchScreen> {
         case 'Playlists':
           return b.playlists.isEmpty ? _empty(cs, 'No playlists found') : _collectionGrid(b.playlists);
         case 'YouTube':
-          if (!SettingsService.i.useYoutube) return _empty(cs, 'Turn on YouTube in Settings > Sources.');
           if (youtube == null) return const Center(child: CircularProgressIndicator());
           return _trackList(youtube!, cs, 'No YouTube results');
       }
       final top = b.tracks.take(6).toList();
       final rest = b.tracks.skip(6).toList();
       return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+        if (b.corrected != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            child: Text.rich(TextSpan(style: TextStyle(color: cs.onSurfaceVariant), children: [
+              const TextSpan(text: 'Showing results for '),
+              TextSpan(text: b.corrected, style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w800)),
+            ])),
+          ),
         if (top.isNotEmpty) ...[
           const SectionTitle('Songs'),
           for (var i = 0; i < top.length; i++) TrackTile(track: top[i], list: b.tracks, index: i),
@@ -326,13 +387,13 @@ class _SearchScreenState extends State<SearchScreen> {
         mainAxisSpacing: 10,
         crossAxisSpacing: 10,
         children: [
-          for (var i = 0; i < MusicApi.languages.length; i++)
+          for (var i = 0; i < Catalog.languages.length; i++)
             GradientTile(
-              title: MusicApi.languages[i],
+              title: Catalog.languages[i],
               index: i,
               height: 84,
               icon: Icons.translate_rounded,
-              onTap: () => _open(MusicApi.languages[i], () => MusicApi.byLanguage(MusicApi.languages[i])),
+              onTap: () => _open(Catalog.languages[i], () => MusicApi.byLanguage(Catalog.languages[i])),
             ),
         ],
       ),
@@ -345,13 +406,13 @@ class _SearchScreenState extends State<SearchScreen> {
         mainAxisSpacing: 10,
         crossAxisSpacing: 10,
         children: [
-          for (var i = 0; i < MusicApi.moods.length; i++)
+          for (var i = 0; i < Catalog.moods.length; i++)
             GradientTile(
-              title: MusicApi.moods[i],
+              title: Catalog.moods[i],
               index: i + 2,
               height: 84,
               icon: Icons.mood_rounded,
-              onTap: () => _open('${MusicApi.moods[i]} mix', () => MusicApi.byMood(MusicApi.moods[i])),
+              onTap: () => _open('${Catalog.moods[i]} mix', () => _genre(Catalog.moods[i])),
             ),
         ],
       ),
@@ -364,13 +425,13 @@ class _SearchScreenState extends State<SearchScreen> {
         mainAxisSpacing: 10,
         crossAxisSpacing: 10,
         children: [
-          for (var i = 0; i < MusicApi.genres.length; i++)
+          for (var i = 0; i < Catalog.genres.length; i++)
             GradientTile(
-              title: MusicApi.genres[i],
+              title: Catalog.genres[i],
               index: i + 5,
               height: 84,
               icon: Icons.album_rounded,
-              onTap: () => _open(MusicApi.genres[i], () => MusicApi.trending(genre: MusicApi.genres[i])),
+              onTap: () => _open(Catalog.genres[i], () => _genre(Catalog.genres[i])),
             ),
         ],
       ),

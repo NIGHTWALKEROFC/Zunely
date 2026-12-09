@@ -5,23 +5,39 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/track.dart';
+import 'account.dart';
+import 'connectivity_service.dart';
+import 'settings_service.dart';
+import 'youtube_service.dart';
 
 class DownloadService extends ChangeNotifier {
   DownloadService._();
   static final i = DownloadService._();
 
-  static const _key = 'downloads';
   final Map<String, Track> _tracks = {};
   final Map<String, String> _paths = {};
+  final Set<String> _cache = {};
+  final Set<String> _smart = {};
   final Map<String, double> progress = {};
-  late Directory _dir;
+  final List<Track> _queue = [];
+  final List<Track> _smartQueue = [];
+  bool _working = false;
+  Directory? _dir;
+
+  String get _key => Account.key('downloads');
 
   List<Track> get tracks => _tracks.values.toList().reversed.toList();
 
   Future<void> load() async {
     final base = await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();
-    _dir = Directory('${base.path}/music');
-    await _dir.create(recursive: true);
+    _dir = Directory('${base.path}/music/${Account.uid}');
+    await _dir!.create(recursive: true);
+    _tracks.clear();
+    _paths.clear();
+    _cache.clear();
+    _smart.clear();
+    _queue.clear();
+    _smartQueue.clear();
     final p = await SharedPreferences.getInstance();
     for (final s in p.getStringList(_key) ?? <String>[]) {
       final m = jsonDecode(s) as Map<String, dynamic>;
@@ -30,13 +46,17 @@ class DownloadService extends ChangeNotifier {
       if (File(path).existsSync()) {
         _tracks[t.id] = t;
         _paths[t.id] = path;
+        if (m['auto'] == true) _cache.add(t.id);
+        if (m['smart'] == true) _smart.add(t.id);
       }
     }
+    notifyListeners();
   }
 
   String? pathFor(String id) => _paths[id];
   bool isDownloaded(String id) => _paths.containsKey(id);
-  bool canDownload(Track t) => t.dl.isNotEmpty;
+  bool isBusy(String id) => progress.containsKey(id);
+  bool canDownload(Track t) => t.dl.isNotEmpty || t.url.isNotEmpty || t.id.startsWith('yt:');
 
   int get totalBytes {
     var n = 0;
@@ -50,19 +70,41 @@ class DownloadService extends ChangeNotifier {
   Future<void> _persist() async {
     final p = await SharedPreferences.getInstance();
     await p.setStringList(_key, [
-      for (final t in _tracks.values) jsonEncode({'track': t.toMap(), 'path': _paths[t.id]})
+      for (final t in _tracks.values)
+        jsonEncode({'track': t.toMap(), 'path': _paths[t.id], 'auto': _cache.contains(t.id), 'smart': _smart.contains(t.id)})
     ]);
   }
 
-  Future<void> download(Track t) async {
-    if (!canDownload(t) || isDownloaded(t.id) || progress.containsKey(t.id)) return;
+  Future<({Uri url, String ext, Map<String, String> headers})> _target(Track t) async {
+    if (t.id.startsWith('yt:')) {
+      final r = await YoutubeService.resolve(t.id.substring(3));
+      return (url: r.url, ext: r.mime == 'audio/mp4' ? 'm4a' : 'webm', headers: {'User-Agent': YoutubeService.userAgent});
+    }
+    final link = t.dl.isNotEmpty ? t.dl : t.url;
+    final ext = link.contains('.mp4') ? 'm4a' : 'mp3';
+    return (url: Uri.parse(link), ext: ext, headers: const <String, String>{});
+  }
+
+  Future<void> download(Track t, {bool cache = false, bool smart = false}) async {
+    if (!canDownload(t) || progress.containsKey(t.id)) return;
+    if (isDownloaded(t.id)) {
+      if (smart && !_smart.contains(t.id)) {
+        _smart.add(t.id);
+        await _persist();
+      }
+      return;
+    }
+    if (_dir == null) return;
     progress[t.id] = 0;
     notifyListeners();
-    final path = '${_dir.path}/${t.id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}.mp3';
     final client = http.Client();
+    String? path;
     try {
-      final res = await client.send(http.Request('GET', Uri.parse(t.dl)));
-      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+      final target = await _target(t);
+      path = '${_dir!.path}/${t.id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}.${target.ext}';
+      final req = http.Request('GET', target.url)..headers.addAll(target.headers);
+      final res = await client.send(req);
+      if (res.statusCode != 200 && res.statusCode != 206) throw Exception('HTTP ${res.statusCode}');
       final total = res.contentLength ?? 0;
       final sink = File(path).openWrite();
       var got = 0;
@@ -75,13 +117,19 @@ class DownloadService extends ChangeNotifier {
         }
       }
       await sink.close();
+      if (got < 20000) throw Exception('too small');
       _tracks[t.id] = t;
       _paths[t.id] = path;
+      if (cache) _cache.add(t.id);
+      if (smart) _smart.add(t.id);
       await _persist();
+      if (cache) await _trim();
     } catch (e) {
-      final f = File(path);
-      if (f.existsSync()) f.deleteSync();
-      rethrow;
+      if (path != null) {
+        final f = File(path);
+        if (f.existsSync()) f.deleteSync();
+      }
+      if (!cache && !smart) rethrow;
     } finally {
       client.close();
       progress.remove(t.id);
@@ -89,9 +137,81 @@ class DownloadService extends ChangeNotifier {
     }
   }
 
+  bool get _blocked {
+    final c = ConnectivityService.i;
+    if (!c.online) return true;
+    return SettingsService.i.wifiOnly && !c.wifi;
+  }
+
+  void cache(Track t) {
+    if (isDownloaded(t.id) || progress.containsKey(t.id) || _queue.any((x) => x.id == t.id)) return;
+    _queue.add(t);
+    _drain();
+  }
+
+  void keep(List<Track> list) {
+    for (final t in list) {
+      if (!canDownload(t)) continue;
+      if (isDownloaded(t.id)) {
+        if (!_smart.contains(t.id)) {
+          _smart.add(t.id);
+          _cache.remove(t.id);
+        }
+        continue;
+      }
+      if (_smartQueue.any((x) => x.id == t.id) || progress.containsKey(t.id)) continue;
+      _smartQueue.add(t);
+    }
+    _persist();
+    _drain();
+  }
+
+  Future<void> release(Set<String> wanted) async {
+    for (final id in _smart.toList()) {
+      if (!wanted.contains(id)) {
+        _smart.remove(id);
+        _cache.add(id);
+      }
+    }
+    _smartQueue.removeWhere((t) => !wanted.contains(t.id));
+    await _persist();
+    await _trim();
+  }
+
+  void resume() => _drain();
+
+  Future<void> _drain() async {
+    if (_working) return;
+    _working = true;
+    while (_smartQueue.isNotEmpty || _queue.isNotEmpty) {
+      if (_blocked) break;
+      if (_smartQueue.isNotEmpty) {
+        await download(_smartQueue.removeAt(0), smart: true);
+      } else {
+        await download(_queue.removeAt(0), cache: true);
+      }
+    }
+    _working = false;
+  }
+
+  Future<void> _trim() async {
+    final limit = SettingsService.i.storageLimitMb * 1048576;
+    var used = totalBytes;
+    if (used <= limit) return;
+    for (final id in _tracks.keys.where(_cache.contains).toList()) {
+      if (used <= limit) break;
+      final f = File(_paths[id] ?? '');
+      final size = f.existsSync() ? f.lengthSync() : 0;
+      await remove(id);
+      used -= size;
+    }
+  }
+
   Future<void> remove(String id) async {
     final path = _paths.remove(id);
     _tracks.remove(id);
+    _cache.remove(id);
+    _smart.remove(id);
     if (path != null) {
       final f = File(path);
       if (f.existsSync()) f.deleteSync();
@@ -101,8 +221,16 @@ class DownloadService extends ChangeNotifier {
   }
 
   Future<void> removeAll() async {
+    _queue.clear();
+    _smartQueue.clear();
     for (final id in _paths.keys.toList()) {
       await remove(id);
     }
+  }
+
+  Future<void> deleteAccountFiles(String uid) async {
+    final base = await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();
+    final d = Directory('${base.path}/music/$uid');
+    if (d.existsSync()) d.deleteSync(recursive: true);
   }
 }

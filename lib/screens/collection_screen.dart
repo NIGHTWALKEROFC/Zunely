@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../models/collection.dart';
 import '../models/track.dart';
+import '../services/download_service.dart';
 import '../services/player_service.dart';
 import '../services/saavn_api.dart';
 import '../services/user_service.dart';
 import '../widgets/common.dart';
+import '../widgets/mini_player.dart';
 import '../widgets/track_actions.dart';
 
 class CollectionScreen extends StatefulWidget {
@@ -70,7 +72,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
     final l = list;
     if (l == null || l.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
-    final name = await askName(context, title: 'Save as playlist', initial: title);
+    final name = await askName(context, initial: title, action: 'Save');
     if (name == null) return;
     await UserService.createPlaylistWith(name, l);
     messenger.showSnackBar(SnackBar(content: Text('Saved $name to your library')));
@@ -84,6 +86,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(),
+      bottomNavigationBar: const SafeArea(child: MiniPlayer()),
       body: Tinted(
         art: art,
         height: 460,
@@ -132,6 +135,18 @@ class _CollectionScreenState extends State<CollectionScreen> {
                           IconButton(
                             onPressed: l.isEmpty ? null : _save,
                             icon: const Icon(Icons.library_add_outlined),
+                          ),
+                          IconButton(
+                            onPressed: l.isEmpty
+                                ? null
+                                : () {
+                                    for (final t in l) {
+                                      DownloadService.i.cache(t);
+                                    }
+                                    ScaffoldMessenger.of(context)
+                                        .showSnackBar(const SnackBar(content: Text('Downloading songs')));
+                                  },
+                            icon: const Icon(Icons.download_rounded),
                           ),
                           IconButton(
                             onPressed: l.isEmpty ? null : () => PlayerService.i.play([...l]..shuffle(), 0),
