@@ -4,6 +4,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import '../models/track.dart';
 import 'settings_service.dart';
+import 'source_health.dart';
 
 class _Resolved {
   final Uri url;
@@ -69,6 +70,7 @@ class YoutubeService {
   }
 
   static Future<List<Track>> search(String q, {int limit = 15}) async {
+    if (!SourceHealth.available('youtube')) return [];
     try {
       final r = await _yt.search.search(q).timeout(const Duration(seconds: 12));
       final out = <Track>[];
@@ -78,8 +80,10 @@ class YoutubeService {
         out.add(t);
         if (out.length >= limit) break;
       }
+      SourceHealth.success('youtube');
       return out;
     } catch (_) {
+      SourceHealth.failure('youtube');
       return [];
     }
   }

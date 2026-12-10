@@ -69,7 +69,7 @@ class _ImportScreenState extends State<ImportScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Import')),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 40), children: [
-        Text('Paste a Spotify or YouTube playlist link, or a Zunely playlist code from a friend.',
+        Text('Paste a playlist link from another music app, or a Zunely playlist code from a friend.',
             style: TextStyle(color: cs.onSurfaceVariant, height: 1.4)),
         const SizedBox(height: 20),
         TextField(

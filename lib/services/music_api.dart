@@ -8,8 +8,10 @@ import 'artwork_service.dart';
 import 'metadata_service.dart';
 import 'ranking.dart';
 import 'saavn_api.dart';
+import 'source_health.dart';
 import 'suggest_service.dart';
 import 'taste_service.dart';
+import 'ytmusic_service.dart';
 import 'youtube_service.dart';
 
 class SearchBundle {
@@ -33,8 +35,12 @@ class MusicApi {
   static const _audius = 'https://api.audius.co/v1';
   static const _jamendo = 'https://api.jamendo.com/v3.0';
   static final Map<String, _Memo> _memo = {};
+  static final Map<String, List<Track>> _lastGood = {};
 
-  static void clearCache() => _memo.clear();
+  static void clearCache() {
+    _memo.clear();
+    SourceHealth.reset();
+  }
 
   static Future<List<Track>> _cached(String key, Future<List<Track>> Function() load, {int minutes = 25}) {
     final hit = _memo[key];
@@ -209,20 +215,29 @@ class MusicApi {
 
   static Future<List<Track>> search(String q) async {
     final saavnF = _safe(SaavnApi.search(q, n: 30));
+    final musicF = _safe(YtMusicService.search(q, limit: 20));
     final ytF = _safe(YoutubeService.search(q, limit: 12), seconds: 8);
     final audiusF = _safe(_audiusSearch(q));
     final jamendoF = _safe(_jamendoList({'search': q}));
     final saavn = await saavnF;
+    final music = await musicF;
     final yt = await ytF;
     final audius = await audiusF;
     final jamendo = await jamendoF;
-    var all = [...saavn, ...yt, ...audius, ...jamendo];
+    var all = [...saavn, ...music, ...yt, ...audius, ...jamendo];
     if (Ranking.dedupe(all).length < 8) {
       all = [...all, ...await _safe(_archive(q), seconds: 10), ...await _safe(_openverse(q))];
     }
+    final key = Ranking.norm(q);
+    if (all.isEmpty) return _lastGood[key] ?? [];
     final ranked = Ranking.rank(q, all).take(50).toList();
     final polished = await MetadataService.fill(ranked);
-    return ArtworkService.fill(polished);
+    final result = await ArtworkService.fill(polished);
+    if (result.isNotEmpty) {
+      _lastGood[key] = result;
+      if (_lastGood.length > 40) _lastGood.remove(_lastGood.keys.first);
+    }
+    return result;
   }
 
   static bool _weak(String q, List<Track> list) {
@@ -301,6 +316,8 @@ class MusicApi {
         final songs = await SaavnApi.artistSongs(match.id, max: limit);
         if (songs.isNotEmpty) return songs.take(limit).toList();
       }
+      final music = await _safe(YtMusicService.search(name, limit: limit));
+      if (music.isNotEmpty) return music;
       return _safe(YoutubeService.search(name, limit: limit));
     });
   }
@@ -313,9 +330,23 @@ class MusicApi {
     return out.take(limit).toList();
   }
 
+  static Future<List<Track>> _musicRadio(Track t) async {
+    var video = t.id.startsWith('yt:') ? t.id.substring(3) : '';
+    if (video.isEmpty) {
+      final found = await _safe(YtMusicService.search('${t.title} ${Ranking.firstArtist(t.artist)}', limit: 3));
+      if (found.isEmpty) return [];
+      video = found.first.id.substring(3);
+    }
+    return _safe(YtMusicService.radio(video), seconds: 10);
+  }
+
   static Future<List<Track>> related(Track t) async {
     var out = <Track>[];
     if (t.id.startsWith('saavn:')) out = await SaavnApi.radio(t.id.substring(6));
+    if (out.length < 8) {
+      final more = await _musicRadio(t);
+      if (more.isNotEmpty) out = Ranking.interleave([out, more]);
+    }
     if (out.length < 8) {
       final first = Ranking.firstArtist(t.artist);
       final unknown = first.isEmpty || first.toLowerCase().startsWith('unknown');

@@ -10,6 +10,7 @@ import 'collection_screen.dart';
 import 'import_screen.dart';
 import 'playlist_builder_screen.dart';
 import 'playlist_screen.dart';
+import 'smart_playlists_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -55,10 +56,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ListTile(
                       leading: const Icon(Icons.download_for_offline_outlined),
                       title: const Text('Import', style: TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: const Text('Spotify or YouTube playlist, or a shared code'),
+                      subtitle: const Text('Playlists from other apps, or a shared code'),
                       onTap: () {
                         Navigator.pop(sheet);
                         Navigator.push(context, MaterialPageRoute(builder: (_) => const ImportScreen()));
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.tune_rounded),
+                      title: const Text('Smart playlist', style: TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: const Text('Rules that keep it up to date'),
+                      onTap: () {
+                        Navigator.pop(sheet);
+                        Navigator.push(context, MaterialPageRoute(builder: (_) => const SmartPlaylistsScreen()));
                       },
                     ),
                     ListTile(

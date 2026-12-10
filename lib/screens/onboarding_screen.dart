@@ -151,7 +151,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       case 'offline':
         return 'Choose what Zunely keeps on your phone for when you have no internet.';
       case 'import':
-        return 'Optional. Move over playlists from Spotify or YouTube, or add a friend\'s shared playlist.';
+        return 'Optional. Move over playlists from other music apps, or add a friend\'s shared playlist.';
       default:
         return 'Optional, but it makes suggestions better.';
     }
@@ -397,7 +397,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           const SizedBox(height: 16),
           const Text('Import a playlist', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
-          Text('Paste a Spotify or YouTube playlist link, or a code from a friend. You can do this anytime from Library.',
+          Text('Paste a playlist link from another music app, or a code from a friend. You can do this anytime from Library.',
               style: TextStyle(color: cs.onSurfaceVariant, height: 1.4)),
           const SizedBox(height: 18),
           SizedBox(

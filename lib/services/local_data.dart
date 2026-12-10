@@ -7,6 +7,7 @@ import 'follow_service.dart';
 import 'music_api.dart';
 import 'player_service.dart';
 import 'saavn_api.dart';
+import 'smart_playlists.dart';
 import 'smart_downloads.dart';
 import 'taste_service.dart';
 
@@ -36,15 +37,20 @@ class LocalData {
     await _migrate();
     await TasteService.i.load();
     await FollowService.i.load();
+    await SmartPlaylists.load();
     await DownloadService.i.load();
     SaavnApi.clearCache();
     MusicApi.clearCache();
     ChartService.clear();
     final restored = await CloudBackup.restore();
-    if (restored) await FollowService.i.load();
+    if (restored) {
+      await FollowService.i.load();
+      await SmartPlaylists.load();
+    }
     CloudBackup.enable();
     SmartDownloads.start();
     SmartDownloads.sync();
+    Future.delayed(const Duration(seconds: 10), SmartPlaylists.refreshDue);
     await PlayerService.i.restore();
   }
 

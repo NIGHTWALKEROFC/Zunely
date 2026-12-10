@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'account.dart';
 import 'follow_service.dart';
 import 'settings_service.dart';
+import 'smart_playlists.dart';
 import 'stats_service.dart';
 import 'taste_service.dart';
 
@@ -48,6 +49,7 @@ class CloudBackup {
         's': searches,
         'st': await StatsStore.export(),
         'c': SettingsService.i.export(),
+        'sp': SmartPlaylists.export(),
       });
       final now = DateTime.now().millisecondsSinceEpoch;
       await ref.set({'blob': blob, 'ts': now});
@@ -75,6 +77,7 @@ class CloudBackup {
       if (m['f'] is List) await FollowService.i.restoreFrom(m['f'] as List);
       if (m['s'] is List) await SearchHistory.replace([for (final s in m['s'] as List) '$s']);
       if (m['st'] is Map) await StatsStore.restoreFrom(Map<String, dynamic>.from(m['st'] as Map));
+      if (m['sp'] is List) await SmartPlaylists.restoreFrom(m['sp'] as List);
       if (m['c'] is Map) await SettingsService.i.apply(Map<String, dynamic>.from(m['c'] as Map));
       await p.setInt(_stamp, cloudTs);
       await TasteService.i.load();

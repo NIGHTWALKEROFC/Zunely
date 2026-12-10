@@ -3,6 +3,7 @@ import '../models/track.dart';
 class Ranking {
   static const _weights = {
     'JioSaavn': 5.0,
+    'YouTube Music': 4.4,
     'YouTube': 3.5,
     'Audius': 2.0,
     'Jamendo': 2.0,

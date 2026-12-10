@@ -46,9 +46,9 @@ class _PlaylistBuilderScreenState extends State<PlaylistBuilderScreen> {
     }
     setState(() => _busy = true);
     final target = widget.targetId;
-    final exclude = target == null
+    final Set<String> exclude = target == null
         ? <String>{}
-        : {for (final t in (UserService.playlists.value.where((p) => p.id == target).firstOrNull?.tracks ?? [])) t.id};
+        : <String>{for (final t in (UserService.playlists.value.where((p) => p.id == target).firstOrNull?.tracks ?? [])) t.id};
     final tracks = await PlaylistBuilder.build(
       languages: _languages.toList(),
       genres: _genres.toList(),

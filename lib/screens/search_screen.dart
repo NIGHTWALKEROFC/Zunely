@@ -20,7 +20,7 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  static const _filters = ['All', 'Songs', 'Artists', 'Albums', 'Playlists', 'YouTube'];
+  static const _filters = ['All', 'Songs', 'Artists', 'Albums', 'Playlists', 'More'];
   final _c = TextEditingController();
   final _debounce = Debouncer(const Duration(milliseconds: 450));
   SearchBundle? bundle;
@@ -96,7 +96,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Future<void> _pickFilter(int i) async {
     setState(() => filter = i);
-    if (_filters[i] == 'YouTube' && youtube == null && query.isNotEmpty) {
+    if (_filters[i] == 'More' && youtube == null && query.isNotEmpty) {
       final q = query;
       final r = await MusicApi.searchYoutube(q);
       if (mounted && q == query) setState(() => youtube = r);
@@ -313,9 +313,9 @@ class _SearchScreenState extends State<SearchScreen> {
           return b.albums.isEmpty ? _empty(cs, 'No albums found') : _collectionGrid(b.albums);
         case 'Playlists':
           return b.playlists.isEmpty ? _empty(cs, 'No playlists found') : _collectionGrid(b.playlists);
-        case 'YouTube':
+        case 'More':
           if (youtube == null) return const Center(child: CircularProgressIndicator());
-          return _trackList(youtube!, cs, 'No YouTube results');
+          return _trackList(youtube!, cs, 'No more results');
       }
       final top = b.tracks.take(6).toList();
       final rest = b.tracks.skip(6).toList();

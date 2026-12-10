@@ -5,6 +5,7 @@ import '../core/catalog.dart';
 import '../models/collection.dart';
 import '../models/track.dart';
 import 'settings_service.dart';
+import 'source_health.dart';
 import 'suggest_service.dart';
 
 class SaavnHome {
@@ -78,6 +79,7 @@ class SaavnApi {
     String ctx = 'web6dot0',
     List<String>? langs,
   }) async {
+    if (!SourceHealth.available('saavn')) return null;
     try {
       final uri = Uri.https(_host, '/api.php', {
         '__call': call,
@@ -93,9 +95,14 @@ class SaavnApi {
         'Accept': 'application/json',
         'Cookie': 'L=$cookie; gdpr_acceptance=true',
       }).timeout(const Duration(seconds: 12));
-      if (r.statusCode != 200) return null;
+      if (r.statusCode != 200) {
+        SourceHealth.failure('saavn');
+        return null;
+      }
+      SourceHealth.success('saavn');
       return jsonDecode(utf8.decode(r.bodyBytes));
     } catch (_) {
+      SourceHealth.failure('saavn');
       return null;
     }
   }

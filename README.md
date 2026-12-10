@@ -12,7 +12,8 @@ Zunely is a free music app for Android. Tell it which languages, genres and arti
 - **Playlists your way.** Make one by hand, or answer a few questions (languages, genres, size) and let Zunely build it. Artist pages list every available song and can be saved in one tap.
 - **Library.** Liked songs, playlists, downloads and recently played, synced to your Google account.
 - **Player.** Queue, speed, sleep timer, equalizer and background playback with lock screen controls.
-- **Import and share.** Bring a playlist over from Spotify or YouTube, share any song as a card, and share playlists with a link a friend can open in Zunely.
+- **Smart playlists.** Playlists that update themselves from rules you set, such as most played, songs you have not heard in a month, or a favourite artist.
+- **Import and share.** Bring a playlist over from another music app, share any song as a card, and share playlists with a link a friend can open in Zunely.
 - **Follow artists.** Follow the artists you love and get a Home shelf of their new releases.
 - **Time of day mixes.** Home shifts through the day: calm mornings, energetic afternoons, relaxed nights.
 - **Listening history.** Everything you played, searchable, with play again.
@@ -26,7 +27,7 @@ Zunely is a free music app for Android. Tell it which languages, genres and arti
 
 ## Where the music comes from
 
-Zunely does not host any music. It streams from third-party services and open catalogues, including JioSaavn, YouTube, Audius, Jamendo, Openverse and the Internet Archive. Lyrics come from LRCLIB, and song details are cleaned up with MusicBrainz, iTunes and Odesli. Rights stay with the artists and rights holders.
+Zunely does not host any music. It streams from third-party music services, and rights stay with the artists and rights holders.
 
 ## Privacy
 

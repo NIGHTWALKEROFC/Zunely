@@ -32,7 +32,7 @@ class ImportService {
     final lower = text.toLowerCase();
     if (lower.contains('open.spotify.com')) return _spotify(text, onProgress);
     if (lower.contains('youtube.com') || lower.contains('youtu.be')) return _youtube(text, onProgress);
-    throw const ImportException('Paste a Spotify or YouTube playlist link.');
+    throw const ImportException('Paste a playlist link from another music app.');
   }
 
   static Future<ImportResult> _youtube(String url, void Function(int, int) onProgress) async {
@@ -52,7 +52,7 @@ class ImportService {
     } on ImportException {
       rethrow;
     } catch (_) {
-      throw const ImportException('Could not read this YouTube playlist. Make sure it is public.');
+      throw const ImportException('Could not read this playlist. Make sure it is public.');
     } finally {
       yt.close();
     }
@@ -60,7 +60,7 @@ class ImportService {
 
   static Future<ImportResult> _spotify(String url, void Function(int, int) onProgress) async {
     final m = RegExp(r'open\.spotify\.com/(?:intl-[a-z]+/)?(playlist|album)/([A-Za-z0-9]+)').firstMatch(url);
-    if (m == null) throw const ImportException('Paste a Spotify playlist or album link.');
+    if (m == null) throw const ImportException('Paste a playlist or album link.');
     final kind = m.group(1)!;
     final id = m.group(2)!;
     String html;
@@ -71,17 +71,17 @@ class ImportService {
       if (r.statusCode != 200) throw Exception('status');
       html = utf8.decode(r.bodyBytes);
     } catch (_) {
-      throw const ImportException('Could not reach Spotify. Check your connection and try again.');
+      throw const ImportException('Could not load this playlist. Check your connection and try again.');
     }
     final data = RegExp(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', dotAll: true).firstMatch(html);
-    if (data == null) throw const ImportException('Could not read this Spotify link. Make sure the playlist is public.');
+    if (data == null) throw const ImportException('Could not read this link. Make sure the playlist is public.');
     Map entity;
     try {
       final j = jsonDecode(data.group(1)!) as Map;
       final state = ((j['props'] as Map)['pageProps'] as Map)['state'] as Map;
       entity = (state['data'] as Map)['entity'] as Map;
     } catch (_) {
-      throw const ImportException('Could not read this Spotify link. Make sure the playlist is public.');
+      throw const ImportException('Could not read this link. Make sure the playlist is public.');
     }
     final list = entity['trackList'];
     if (list is! List || list.isEmpty) throw const ImportException('No songs found in this playlist.');

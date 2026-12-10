@@ -151,6 +151,12 @@ class UserService {
     return ref.id;
   }
 
+  static Future<void> replacePlaylistTracks(String id, List<Track> tracks) =>
+      _playlists.doc(id).update({
+        'tracks': [for (final t in tracks.take(500)) t.toMap()],
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
   static Future<void> renamePlaylist(String id, String name) =>
       _playlists.doc(id).update({'name': name, 'updatedAt': FieldValue.serverTimestamp()});
 
