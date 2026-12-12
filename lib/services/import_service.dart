@@ -38,17 +38,23 @@ class ImportService {
   static Future<ImportResult> _youtube(String url, void Function(int, int) onProgress) async {
     final yt = YoutubeExplode();
     try {
-      final id = PlaylistId(url);
-      final playlist = await yt.playlists.get(id);
+      final listId = RegExp(r'[?&]list=([A-Za-z0-9_-]+)').firstMatch(url)?.group(1);
+      if (listId == null) throw const ImportException('Paste a link that contains a playlist.');
+      final id = PlaylistId(listId);
+      var name = 'Imported playlist';
+      try {
+        name = (await yt.playlists.get(id)).title;
+      } catch (_) {}
       final tracks = <Track>[];
       await for (final v in yt.playlists.getVideos(id)) {
         final t = YoutubeService.fromVideo(v);
         if (t != null) tracks.add(t);
         if (tracks.length >= 300) break;
+        if (tracks.length % 10 == 0) onProgress(tracks.length, tracks.length);
       }
-      if (tracks.isEmpty) throw const ImportException('No songs found in this playlist.');
+      if (tracks.isEmpty) throw const ImportException('No songs found. Make sure the playlist is public.');
       onProgress(tracks.length, tracks.length);
-      return ImportResult(playlist.title, Ranking.dedupe(tracks), tracks.length);
+      return ImportResult(name, Ranking.dedupe(tracks), tracks.length);
     } on ImportException {
       rethrow;
     } catch (_) {
@@ -58,48 +64,67 @@ class ImportService {
     }
   }
 
+  static dynamic _find(dynamic node, String key, [int depth = 0]) {
+    if (depth > 12) return null;
+    if (node is Map) {
+      if (node.containsKey(key)) return node[key];
+      for (final v in node.values) {
+        final r = _find(v, key, depth + 1);
+        if (r != null) return r;
+      }
+    } else if (node is List) {
+      for (final v in node) {
+        final r = _find(v, key, depth + 1);
+        if (r != null) return r;
+      }
+    }
+    return null;
+  }
+
   static Future<ImportResult> _spotify(String url, void Function(int, int) onProgress) async {
     final m = RegExp(r'open\.spotify\.com/(?:intl-[a-z]+/)?(playlist|album)/([A-Za-z0-9]+)').firstMatch(url);
     if (m == null) throw const ImportException('Paste a playlist or album link.');
     final kind = m.group(1)!;
     final id = m.group(2)!;
-    String html;
-    try {
-      final r = await http
-          .get(Uri.https('open.spotify.com', '/embed/$kind/$id'), headers: {'User-Agent': _agent})
-          .timeout(const Duration(seconds: 15));
-      if (r.statusCode != 200) throw Exception('status');
-      html = utf8.decode(r.bodyBytes);
-    } catch (_) {
-      throw const ImportException('Could not load this playlist. Check your connection and try again.');
+    String html = '';
+    for (final path in ['/embed/$kind/$id', '/embed/$kind/$id?utm_source=generator']) {
+      try {
+        final r = await http
+            .get(Uri.parse('https://open.spotify.com$path'), headers: {'User-Agent': _agent, 'Accept-Language': 'en-US,en;q=0.9'})
+            .timeout(const Duration(seconds: 15));
+        if (r.statusCode == 200 && r.body.contains('__NEXT_DATA__')) {
+          html = utf8.decode(r.bodyBytes);
+          break;
+        }
+      } catch (_) {}
     }
-    final data = RegExp(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', dotAll: true).firstMatch(html);
+    if (html.isEmpty) throw const ImportException('Could not load this playlist. Check the link and your connection.');
+    final data = RegExp(r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>', dotAll: true).firstMatch(html);
     if (data == null) throw const ImportException('Could not read this link. Make sure the playlist is public.');
-    Map entity;
+    dynamic json;
     try {
-      final j = jsonDecode(data.group(1)!) as Map;
-      final state = ((j['props'] as Map)['pageProps'] as Map)['state'] as Map;
-      entity = (state['data'] as Map)['entity'] as Map;
+      json = jsonDecode(data.group(1)!);
     } catch (_) {
       throw const ImportException('Could not read this link. Make sure the playlist is public.');
     }
-    final list = entity['trackList'];
-    if (list is! List || list.isEmpty) throw const ImportException('No songs found in this playlist.');
+    final list = _find(json, 'trackList');
+    if (list is! List || list.isEmpty) throw const ImportException('No songs found. Make sure the playlist is public.');
+    final entity = _find(json, 'entity');
     final wanted = <MapEntry<String, String>>[];
     for (final t in list) {
       if (t is! Map) continue;
-      final title = '${t['title'] ?? ''}'.trim();
-      final artist = '${t['subtitle'] ?? ''}'.replaceAll('\u00a0', ' ').trim();
+      final title = '${t['title'] ?? t['name'] ?? ''}'.trim();
+      final artist = '${t['subtitle'] ?? t['artists'] ?? ''}'.replaceAll('\u00a0', ' ').trim();
       if (title.isNotEmpty) wanted.add(MapEntry(title, artist));
     }
-    final name = '${entity['name'] ?? entity['title'] ?? 'Imported playlist'}';
+    final name = entity is Map ? '${entity['name'] ?? entity['title'] ?? 'Imported playlist'}' : 'Imported playlist';
     final found = <Track>[];
     var done = 0;
     for (var i = 0; i < wanted.length; i += 4) {
       final chunk = wanted.skip(i).take(4).toList();
       final results = await Future.wait([
         for (final w in chunk)
-          MusicApi.search('${w.key} ${w.value}').timeout(const Duration(seconds: 15), onTimeout: () => <Track>[])
+          MusicApi.search('${w.key} ${w.value}').timeout(const Duration(seconds: 20), onTimeout: () => <Track>[])
       ]);
       for (var k = 0; k < chunk.length; k++) {
         final pick = _match(chunk[k].key, chunk[k].value, results[k]);
@@ -112,20 +137,28 @@ class ImportService {
     return ImportResult(name, Ranking.dedupe(found), wanted.length);
   }
 
+  static double _coverage(String title, Track t) {
+    final words = Ranking.baseTitle(title).split(' ').where((w) => w.length > 1).toList();
+    if (words.isEmpty) return 0;
+    final hay = '${Ranking.baseTitle(t.title)} ${Ranking.norm(t.artist)}';
+    final hit = words.where((w) => Ranking.close(w, hay)).length;
+    return hit / words.length;
+  }
+
   static Track? _match(String title, String artist, List<Track> results) {
     if (results.isEmpty) return null;
-    final want = Ranking.baseTitle(title);
     final artistKey = Ranking.norm(Ranking.firstArtist(artist));
-    for (final t in results.take(6)) {
-      final have = Ranking.baseTitle(t.title);
-      final titleOk = have == want || have.contains(want) || want.contains(have);
-      final hay = Ranking.norm(t.artist);
-      final artistOk = artistKey.isEmpty || hay.contains(artistKey) || artistKey.contains(Ranking.norm(Ranking.firstArtist(t.artist)));
-      if (titleOk && artistOk) return t;
+    Track? best;
+    var bestScore = 0.0;
+    for (final t in results.take(8)) {
+      var score = _coverage(title, t);
+      if (artistKey.isNotEmpty && Ranking.norm(t.artist).contains(artistKey)) score += 0.4;
+      if (Ranking.baseTitle(t.title) == Ranking.baseTitle(title)) score += 0.3;
+      if (score > bestScore) {
+        bestScore = score;
+        best = t;
+      }
     }
-    for (final t in results.take(3)) {
-      if (Ranking.baseTitle(t.title) == want) return t;
-    }
-    return null;
+    return bestScore >= 0.7 ? best : null;
   }
 }

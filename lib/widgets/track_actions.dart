@@ -80,13 +80,8 @@ Future<void> toggleDownload(BuildContext context, Track track) async {
     messenger.showSnackBar(const SnackBar(content: Text('Download removed')));
     return;
   }
+  ds.enqueue([track]);
   messenger.showSnackBar(SnackBar(content: Text('Downloading ${track.title}')));
-  try {
-    await ds.download(track);
-    messenger.showSnackBar(SnackBar(content: Text('${track.title} downloaded')));
-  } catch (_) {
-    messenger.showSnackBar(const SnackBar(content: Text('Download failed. Try again.')));
-  }
 }
 
 Future<void> startRadio(BuildContext context, Track t) async {

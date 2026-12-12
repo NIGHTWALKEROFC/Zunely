@@ -186,7 +186,9 @@ class PlayerService extends ChangeNotifier {
       artist: t.artist,
       album: 'Zunely',
       duration: t.seconds > 0 ? Duration(seconds: t.seconds) : null,
-      artUri: t.art.isEmpty ? null : Uri.parse(t.art),
+      artUri: t.art.isEmpty
+          ? null
+          : (DownloadService.i.artFor(t.art) != null ? Uri.file(DownloadService.i.artFor(t.art)!) : Uri.parse(t.art)),
     );
     final local = DownloadService.i.pathFor(t.id);
     if (local != null) return AudioSource.uri(Uri.file(local), tag: tag);

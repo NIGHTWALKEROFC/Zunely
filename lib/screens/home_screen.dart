@@ -351,7 +351,7 @@ class _HomeScreenState extends State<HomeScreen> {
             if (_show('Trending'))
               TrackRow(
                 title: 'Trending now',
-                loader: () => SaavnApi.home().then((h) => h.trending),
+                loader: () => MusicApi.trending(),
               ),
             if (_show('Trending'))
               for (final l in languages.take(2))

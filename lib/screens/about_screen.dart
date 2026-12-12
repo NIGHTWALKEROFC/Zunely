@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -16,7 +15,6 @@ class AboutScreen extends StatefulWidget {
 
 class _AboutScreenState extends State<AboutScreen> {
   String version = '';
-  String site = '';
 
   @override
   void initState() {
@@ -24,10 +22,6 @@ class _AboutScreenState extends State<AboutScreen> {
     PackageInfo.fromPlatform().then((p) {
       if (mounted) setState(() => version = p.version);
     });
-    FirebaseFirestore.instance.doc('config/site').get().then((d) {
-      final u = '${d.data()?['websiteUrl'] ?? ''}';
-      if (mounted && u.startsWith('https://')) setState(() => site = u);
-    }).catchError((_) {});
   }
 
   void _open(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
@@ -138,10 +132,8 @@ class _AboutScreenState extends State<AboutScreen> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
             child: Row(children: [
               _link(Icons.person_outline_rounded, 'Personal', Config.instagramPersonal),
-              if (site.isNotEmpty) ...[
-                const SizedBox(width: 10),
-                _link(Icons.public_rounded, 'Zunely site', site),
-              ],
+              const SizedBox(width: 10),
+              _link(Icons.public_rounded, 'Zunely site', Config.websiteHome),
             ]),
           ),
         ]),
@@ -155,6 +147,8 @@ class _AboutScreenState extends State<AboutScreen> {
               () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen(title: 'Privacy policy', body: Legal.privacy)))),
           _row(Icons.description_outlined, 'Terms of use',
               () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen(title: 'Terms of use', body: Legal.terms)))),
+          _row(Icons.copyright_rounded, 'Copyright policy',
+              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen(title: 'Copyright policy', body: Legal.copyright)))),
           _row(Icons.info_outline_rounded, 'Disclaimer',
               () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen(title: 'Disclaimer', body: Legal.disclaimer)))),
         ]),

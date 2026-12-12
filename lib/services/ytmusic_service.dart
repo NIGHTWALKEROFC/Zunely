@@ -122,6 +122,7 @@ class YtMusicService {
       final items = _nav(s, ['musicShelfRenderer', 'contents']) ?? _nav(s, ['itemSectionRenderer', 'contents']);
       if (items is! List) continue;
       for (final item in items) {
+        try {
         final r = item is Map ? item['musicResponsiveListItemRenderer'] : null;
         if (r is! Map) continue;
         if ('${r['musicItemRendererDisplayPolicy']}' == 'MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT') continue;
@@ -152,6 +153,9 @@ class YtMusicService {
           source: 'YouTube Music',
         ));
         if (out.length >= limit) return out;
+        } catch (_) {
+          continue;
+        }
       }
     }
     return out;
@@ -174,6 +178,7 @@ class YtMusicService {
     if (list is! List) return [];
     final out = <Track>[];
     for (final e in list) {
+      try {
       if (e is! Map) continue;
       final d = e['playlistPanelVideoRenderer'] ?? _nav(e, ['playlistPanelVideoWrapperRenderer', 'primaryRenderer', 'playlistPanelVideoRenderer']);
       if (d is! Map || d['unplayableText'] != null) continue;
@@ -194,6 +199,9 @@ class YtMusicService {
         source: 'YouTube Music',
       ));
       if (out.length >= limit) break;
+      } catch (_) {
+        continue;
+      }
     }
     return out;
   }

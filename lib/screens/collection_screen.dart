@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import '../models/collection.dart';
 import '../models/track.dart';
-import '../services/download_service.dart';
 import '../services/player_service.dart';
 import '../services/saavn_api.dart';
 import '../services/user_service.dart';
 import '../widgets/common.dart';
+import '../widgets/download_prompt.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/track_actions.dart';
 
@@ -137,15 +137,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                             icon: const Icon(Icons.library_add_outlined),
                           ),
                           IconButton(
-                            onPressed: l.isEmpty
-                                ? null
-                                : () {
-                                    for (final t in l) {
-                                      DownloadService.i.cache(t);
-                                    }
-                                    ScaffoldMessenger.of(context)
-                                        .showSnackBar(const SnackBar(content: Text('Downloading songs')));
-                                  },
+                            onPressed: l.isEmpty ? null : () => downloadMany(context, l),
                             icon: const Icon(Icons.download_rounded),
                           ),
                           IconButton(

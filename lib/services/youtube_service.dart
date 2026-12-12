@@ -49,8 +49,7 @@ class YoutubeService {
 
   static Track? fromVideo(Video v, {bool filter = false}) {
     final d = v.duration;
-    if (d == null) return null;
-    if (filter && (v.isLive || d.inSeconds < 60 || d.inSeconds > 720)) return null;
+    if (filter && (v.isLive || d == null || d.inSeconds < 60 || d.inSeconds > 720)) return null;
     var title = _cleanTitle(v.title);
     var artist = _cleanArtist(v.author);
     final split = title.split(RegExp(r'\s+[-–]\s+'));
@@ -64,7 +63,7 @@ class YoutubeService {
       artist: artist,
       art: v.thumbnails.highResUrl,
       url: '',
-      seconds: d.inSeconds,
+      seconds: d?.inSeconds ?? 0,
       source: 'YouTube',
     );
   }
@@ -88,8 +87,8 @@ class YoutubeService {
     }
   }
 
-  static Future<_Resolved> resolve(String id) async {
-    final hit = _cache[id];
+  static Future<_Resolved> resolve(String id, {double? fraction}) async {
+    final hit = fraction == null ? _cache[id] : null;
     if (hit != null && hit.expires.isAfter(DateTime.now())) return hit;
     final manifest = await _yt.videos.streams.getManifest(id);
     final all = manifest.audioOnly.toList();
@@ -97,14 +96,14 @@ class YoutubeService {
     final mp4 = all.where((s) => s.container == StreamContainer.mp4).toList();
     final pool = mp4.isNotEmpty ? mp4 : all;
     pool.sort((a, b) => a.bitrate.bitsPerSecond.compareTo(b.bitrate.bitsPerSecond));
-    final pick = pool[((pool.length - 1) * SettingsService.i.qualityFraction).round()];
+    final pick = pool[((pool.length - 1) * (fraction ?? SettingsService.i.qualityFraction)).round()];
     final r = _Resolved(
       pick.url,
       pick.size.totalBytes,
       pick.container == StreamContainer.mp4 ? 'audio/mp4' : 'audio/webm',
       DateTime.now().add(const Duration(minutes: 40)),
     );
-    _cache[id] = r;
+    if (fraction == null) _cache[id] = r;
     return r;
   }
 

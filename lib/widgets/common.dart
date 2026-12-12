@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import '../models/collection.dart';
 import '../models/track.dart';
 import '../screens/collection_screen.dart';
+import '../services/download_service.dart';
 import '../services/player_service.dart';
 import '../services/user_service.dart';
 import 'track_actions.dart';
@@ -61,7 +63,7 @@ class Tinted extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [c.withOpacity(strength), bg],
+                  colors: [c.withOpacity(Theme.of(context).brightness == Brightness.dark ? strength : strength * 0.55), bg],
                 ),
               ),
             ),
@@ -93,7 +95,10 @@ class Cover extends StatelessWidget {
         height: size,
         child: url.isEmpty
             ? fallback
-            : Image.network(
+            : DownloadService.i.artFor(url) != null
+                ? Image.file(File(DownloadService.i.artFor(url)!),
+                    fit: BoxFit.cover, cacheWidth: (size * 2).round(), errorBuilder: (_, __, ___) => fallback)
+                : Image.network(
                 url,
                 fit: BoxFit.cover,
                 cacheWidth: (size * 2).round(),

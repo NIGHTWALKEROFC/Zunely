@@ -5,6 +5,7 @@ import '../models/collection.dart';
 import '../models/track.dart';
 import '../services/music_api.dart';
 import '../services/player_service.dart';
+import '../services/ranking.dart';
 import '../services/settings_service.dart';
 import '../services/suggest_service.dart';
 import '../services/user_service.dart';
@@ -65,26 +66,32 @@ class _SearchScreenState extends State<SearchScreen> {
     }
     _suggestDebounce.run(() async {
       final list = await SuggestService.live(q.trim());
-      if (mounted && _c.text.trim() == q.trim()) setState(() => suggestions = list);
+      if (mounted && _c.text.trim() == q.trim() && bundle == null) setState(() => suggestions = list);
     });
+    _debounce.run(() => _search(q.trim(), live: true));
   }
 
-  Future<void> _search(String q) async {
-    _suggestDebounce.cancel();
-    FocusManager.instance.primaryFocus?.unfocus();
+  Future<void> _search(String q, {bool live = false}) async {
+    if (!live) {
+      _suggestDebounce.cancel();
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
     setState(() {
       loading = true;
       query = q;
       youtube = null;
-      suggestions = [];
+      if (!live) suggestions = [];
     });
     final r = await MusicApi.searchAll(q);
-    if (!r.isEmpty) await SearchHistory.add(q);
-    if (mounted && query == q) {
+    if (!live && !r.isEmpty) await SearchHistory.add(q);
+    if (mounted && _c.text.trim().toLowerCase() == q.toLowerCase()) {
       setState(() {
         bundle = r;
+        suggestions = [];
         loading = false;
       });
+    } else if (mounted && query == q) {
+      setState(() => loading = false);
     }
   }
 
@@ -287,10 +294,71 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _body(ColorScheme cs) {
-    if (loading) return const Center(child: CircularProgressIndicator());
-    if (suggestions.isNotEmpty && _c.text.trim().isNotEmpty) return _suggestionList(cs);
     final b = bundle;
+    if (b == null && loading) return const Center(child: CircularProgressIndicator());
+    if (b == null && suggestions.isNotEmpty && _c.text.trim().isNotEmpty) return _suggestionList(cs);
     if (b != null) {
+      return Column(children: [
+        if (loading) const LinearProgressIndicator(minHeight: 2),
+        Expanded(child: _results(cs, b)),
+      ]);
+    }
+    return _browse(cs);
+  }
+
+  Widget _topCard(ColorScheme cs, SearchBundle b) {
+    final qn = Ranking.norm(query);
+    final artist = b.artists.isNotEmpty && Ranking.norm(b.artists.first.name) == qn ? b.artists.first : null;
+    final track = artist == null && b.tracks.isNotEmpty ? b.tracks.first : null;
+    if (artist == null && track == null) return const SizedBox.shrink();
+    final art = artist?.picture ?? track!.art;
+    final title = artist?.name ?? track!.title;
+    final sub = artist != null ? 'Artist' : 'Song  ·  ${track!.artist}';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Padding(padding: EdgeInsets.only(bottom: 10), child: Text('Top result', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
+        InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () {
+            if (artist != null) {
+              Navigator.push(context, MaterialPageRoute(builder: (_) => ArtistScreen(name: artist.name, picture: artist.picture, id: artist.id)));
+            } else {
+              PlayerService.i.play(b.tracks, 0);
+            }
+          },
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: cs.outlineVariant)),
+            child: Row(children: [
+              Cover(art, size: 96, radius: artist != null ? 48 : 12),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
+                  const SizedBox(height: 4),
+                  Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant)),
+                ]),
+              ),
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle),
+                child: Icon(artist != null ? Icons.chevron_right_rounded : Icons.play_arrow_rounded, color: cs.onPrimary, size: 28),
+              ),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _browse(ColorScheme cs) {
+    return _browseList(cs);
+  }
+
+  Widget _results(ColorScheme cs, SearchBundle b) {
+    {
       if (b.isEmpty) return _empty(cs, 'Nothing found for "$query"');
       switch (_filters[filter]) {
         case 'Songs':
@@ -317,9 +385,14 @@ class _SearchScreenState extends State<SearchScreen> {
           if (youtube == null) return const Center(child: CircularProgressIndicator());
           return _trackList(youtube!, cs, 'No more results');
       }
-      final top = b.tracks.take(6).toList();
-      final rest = b.tracks.skip(6).toList();
+      final qn = Ranking.norm(query);
+      final artistTop = b.artists.isNotEmpty && Ranking.norm(b.artists.first.name) == qn;
+      final start = artistTop || b.tracks.isEmpty ? 0 : 1;
+      final top = b.tracks.skip(start).take(8).toList();
+      final rest = b.tracks.skip(start + 8).toList();
+      final seed = b.tracks.isEmpty ? null : b.tracks.first;
       return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+        _topCard(cs, b),
         if (b.corrected != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
@@ -330,9 +403,10 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
         if (top.isNotEmpty) ...[
           const SectionTitle('Songs'),
-          for (var i = 0; i < top.length; i++) TrackTile(track: top[i], list: b.tracks, index: i),
+          for (var i = 0; i < top.length; i++) TrackTile(track: top[i], list: b.tracks, index: i + start),
           const SizedBox(height: 22),
         ],
+        if (seed != null && !artistTop) _Similar(key: ValueKey('sim-${seed.id}'), seed: seed),
         if (b.artists.isNotEmpty) ...[
           const SectionTitle('Artists'),
           _artistRow(b.artists),
@@ -350,10 +424,13 @@ class _SearchScreenState extends State<SearchScreen> {
         ],
         if (rest.isNotEmpty) ...[
           const SectionTitle('More songs'),
-          for (var i = 0; i < rest.length; i++) TrackTile(track: rest[i], list: b.tracks, index: i + 6),
+          for (var i = 0; i < rest.length; i++) TrackTile(track: rest[i], list: b.tracks, index: i + start + 8),
         ],
       ]);
     }
+  }
+
+  Widget _browseList(ColorScheme cs) {
     return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
       if (history.isNotEmpty) ...[
         Row(children: [
@@ -442,4 +519,31 @@ class _SearchScreenState extends State<SearchScreen> {
         padding: const EdgeInsets.only(top: 22, bottom: 12),
         child: Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
       );
+}
+
+class _Similar extends StatefulWidget {
+  final Track seed;
+  const _Similar({super.key, required this.seed});
+  @override
+  State<_Similar> createState() => _SimilarState();
+}
+
+class _SimilarState extends State<_Similar> {
+  late final Future<List<Track>> _f = MusicApi.related(widget.seed);
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<Track>>(
+      future: _f,
+      builder: (_, s) {
+        final list = (s.data ?? const <Track>[]).take(10).toList();
+        if (list.isEmpty) return const SizedBox.shrink();
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SectionTitle('Similar to ${widget.seed.title}'),
+          for (var i = 0; i < list.length; i++) TrackTile(track: list[i], list: list, index: i),
+          const SizedBox(height: 22),
+        ]);
+      },
+    );
+  }
 }

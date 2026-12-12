@@ -5,6 +5,7 @@ import '../models/track.dart';
 import '../services/saavn_api.dart';
 import '../services/settings_service.dart';
 import 'import_screen.dart';
+import '../widgets/setup_animation.dart';
 import '../widgets/common.dart';
 import '../services/user_service.dart';
 
@@ -26,6 +27,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final _debounce = Debouncer(const Duration(milliseconds: 400));
   String _poolKey = '';
   bool loadingArtists = false;
+  bool finishing = false;
+  final Map<String, List<ArtistPick>> _similar = {};
   int step = 0;
   bool saving = false;
 
@@ -108,7 +111,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       return;
     }
     setState(() => saving = true);
-    if (!widget.editing) await SettingsService.i.setOfflinePrompted();
+    if (!widget.editing) {
+      await SettingsService.i.setOfflinePrompted();
+      setState(() => finishing = true);
+      SaavnApi.setLanguages(languages);
+      await Future.wait([
+        SaavnApi.home().catchError((_) => const SaavnHome()),
+        Future.delayed(const Duration(milliseconds: 4200)),
+      ]);
+    }
     await UserService.doc.set({
       'name': _name.text.trim(),
       'languages': languages.toList(),
@@ -130,7 +141,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       case 'listening':
         return 'How do you like to listen?';
       case 'offline':
-        return 'Offline and downloads';
+        return 'How should offline work?';
       case 'import':
         return 'Bring your playlists';
       default:
@@ -149,7 +160,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       case 'listening':
         return 'You can change all of this later in Settings.';
       case 'offline':
-        return 'Choose what Zunely keeps on your phone for when you have no internet.';
+        return 'Pick how songs are saved for when you have no internet. All of this can be changed later.';
       case 'import':
         return 'Optional. Move over playlists from other music apps, or add a friend\'s shared playlist.';
       default:
@@ -177,6 +188,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (finishing) return const SetupAnimation();
     final cs = Theme.of(context).colorScheme;
     final s = steps[step];
     final last = step == steps.length - 1;
@@ -257,10 +269,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       );
     }
     final base = found ?? pool;
-    final shown = [
-      if (found == null) ...artists.where((a) => !pool.any((p) => p.name == a)).map((a) => ArtistPick(a, '')),
-      ...base,
-    ];
+    final out = <ArtistPick>[];
+    final seen = <String>{};
+    void add(ArtistPick a, int depth) {
+      if (!seen.add(a.id.isEmpty ? a.name : a.id)) return;
+      out.add(a);
+      if (depth < 3 && artists.contains(a.name)) {
+        for (final x in (_similar[a.id] ?? const <ArtistPick>[]).take(4)) {
+          add(x, depth + 1);
+        }
+      }
+    }
+
+    if (found == null) {
+      for (final a in artists.where((a) => !pool.any((p) => p.name == a))) {
+        add(ArtistPick(a, ''), 0);
+      }
+    }
+    for (final a in base) {
+      add(a, 0);
+    }
+    final shown = out;
     return Column(children: [
       TextField(
         controller: _search,
@@ -296,6 +325,31 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
+  Widget _label(String t, [String? sub]) => Padding(
+        padding: const EdgeInsets.only(top: 18, bottom: 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          if (sub != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(sub, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12.5)),
+            ),
+        ]),
+      );
+
+  Widget _chipRow(ColorScheme cs, List<String> labels, int selected, ValueChanged<int> pick) {
+    return Wrap(spacing: 8, runSpacing: 8, children: [
+      for (var i = 0; i < labels.length; i++)
+        ChoiceChip(
+          label: Text(labels[i]),
+          selected: selected == i,
+          showCheckmark: false,
+          labelStyle: TextStyle(fontWeight: FontWeight.w700, color: selected == i ? cs.onPrimary : cs.onSurface),
+          onSelected: (_) => pick(i),
+        ),
+    ]);
+  }
+
   Widget _listening(ColorScheme cs) {
     return ListenableBuilder(
       listenable: SettingsService.i,
@@ -307,36 +361,38 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 st.timeMixes, st.setTimeMixes),
             _pref(cs, Icons.all_inclusive_rounded, 'Autoplay', 'Keep playing similar songs when your queue ends',
                 st.autoplay, st.setAutoplay),
-            const SizedBox(height: 10),
-            const Text('Audio quality', style: TextStyle(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 10),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (var i = 0; i < SettingsService.qualityNames.length; i++)
-                ChoiceChip(
-                  label: Text(SettingsService.qualityNames[i]),
-                  selected: st.quality == i,
-                  showCheckmark: false,
-                  labelStyle: TextStyle(fontWeight: FontWeight.w700, color: st.quality == i ? cs.onPrimary : cs.onSurface),
-                  onSelected: (_) => st.setQuality(i),
-                ),
-            ]),
-            const SizedBox(height: 8),
-            Text('Auto matches your connection.', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
-            const SizedBox(height: 18),
-            Row(children: [
-              const Expanded(child: Text('Crossfade', style: TextStyle(fontWeight: FontWeight.w800))),
-              Text(st.crossfade == 0 ? 'Off' : '${st.crossfade} s', style: TextStyle(color: cs.onSurfaceVariant)),
-            ]),
-            Slider(
-              value: st.crossfade.toDouble(),
-              min: 0,
-              max: 12,
-              divisions: 12,
-              onChanged: (v) => st.setCrossfade(v.round()),
-            ),
+            _label('Playback quality', 'Auto adjusts to your connection and is recommended'),
+            _chipRow(cs, SettingsService.qualityNames, st.quality, st.setQuality),
+            const SizedBox(height: 14),
+            _pref(cs, Icons.data_saver_on_rounded, 'Data saver', 'Use lower quality on mobile data', st.dataSaver, st.setDataSaver),
           ]),
         );
       },
+    );
+  }
+
+  Widget _offlineCard(ColorScheme cs, String title, String sub, bool on, VoidCallback tap) {
+    return GestureDetector(
+      onTap: tap,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: on ? cs.primary.withOpacity(0.12) : cs.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: on ? cs.primary : cs.outlineVariant, width: on ? 1.6 : 1),
+        ),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+              const SizedBox(height: 2),
+              Text(sub, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5, height: 1.3)),
+            ]),
+          ),
+          Icon(on ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: on ? cs.primary : cs.onSurfaceVariant),
+        ]),
+      ),
     );
   }
 
@@ -345,32 +401,32 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       listenable: SettingsService.i,
       builder: (_, __) {
         final st = SettingsService.i;
+        final mode = st.offlineMode && (st.keepLiked || st.keepPlaylists)
+            ? 2
+            : st.offlineMode
+                ? 0
+                : (st.keepLiked || st.keepPlaylists)
+                    ? 1
+                    : 3;
+        Future<void> set(bool played, bool kept) async {
+          await st.setOfflineMode(played);
+          await st.setKeepLiked(kept);
+          await st.setKeepPlaylists(kept);
+        }
+
         return SingleChildScrollView(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _pref(cs, Icons.offline_pin_rounded, 'Offline mode', 'Save the songs you play on this phone', st.offlineMode,
-                (v) async {
-              await st.setOfflineMode(v);
-              await st.setOfflinePrompted();
-            }),
-            _pref(cs, Icons.favorite_border_rounded, 'Keep liked songs', 'Always available offline', st.keepLiked,
-                st.setKeepLiked),
-            _pref(cs, Icons.queue_music_rounded, 'Keep playlists', 'Always available offline', st.keepPlaylists,
-                st.setKeepPlaylists),
-            _pref(cs, Icons.wifi_rounded, 'Wi-Fi only', 'Download only when connected to Wi-Fi', st.wifiOnly, st.setWifiOnly),
+            _offlineCard(cs, 'Save songs as I play them', 'Anything you listen to is kept for offline use', mode == 0, () => set(true, false)),
+            _offlineCard(cs, 'Keep my liked songs and playlists', 'Always ready offline, downloaded in the background', mode == 1, () => set(false, true)),
+            _offlineCard(cs, 'Both', 'Saves what you play and keeps your library offline', mode == 2, () => set(true, true)),
+            _offlineCard(cs, 'Not now', 'You can turn this on anytime in Settings', mode == 3, () => set(false, false)),
+            _label('Download quality', 'You will be asked before a big download starts'),
+            _chipRow(cs, SettingsService.qualityNames.sublist(1), st.downloadQuality - 1, (i) => st.setDownloadQuality(i + 1)),
+            _label('Download over'),
+            _chipRow(cs, const ['Wi-Fi only', 'Wi-Fi and mobile data'], st.wifiOnly ? 0 : 1, (i) => st.setWifiOnly(i == 0)),
             const SizedBox(height: 10),
-            const Text('Storage limit', style: TextStyle(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 10),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final mb in const [512, 1024, 2048, 4096])
-                ChoiceChip(
-                  label: Text(mb >= 1024 ? '${mb ~/ 1024} GB' : '$mb MB'),
-                  selected: st.storageLimitMb == mb,
-                  showCheckmark: false,
-                  labelStyle:
-                      TextStyle(fontWeight: FontWeight.w700, color: st.storageLimitMb == mb ? cs.onPrimary : cs.onSurface),
-                  onSelected: (_) => st.setStorageLimit(mb),
-                ),
-            ]),
+            _pref(cs, Icons.help_outline_rounded, 'Ask before downloading', 'Confirm quality and network each time', st.askDownload,
+                st.setAskDownload),
           ]),
         );
       },
@@ -428,7 +484,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         final a = shown[i];
         final sel = artists.contains(a.name);
         return GestureDetector(
-          onTap: () => setState(() => sel ? artists.remove(a.name) : artists.add(a.name)),
+          onTap: () {
+            setState(() => sel ? artists.remove(a.name) : artists.add(a.name));
+            if (!sel && a.id.isNotEmpty && !_similar.containsKey(a.id)) {
+              SaavnApi.similarArtists(a.id).then((list) {
+                if (mounted && list.isNotEmpty) setState(() => _similar[a.id] = list);
+              });
+            }
+          },
           child: Column(children: [
             Expanded(
               child: AspectRatio(

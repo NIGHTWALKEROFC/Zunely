@@ -18,6 +18,9 @@ class SettingsService extends ChangeNotifier {
   bool offlineMode = false;
   bool offlinePrompted = false;
   bool timeMixes = true;
+  bool dataSaver = false;
+  bool askDownload = true;
+  int downloadQuality = 3;
   bool keepLiked = false;
   bool keepPlaylists = false;
   bool wifiOnly = false;
@@ -28,7 +31,21 @@ class SettingsService extends ChangeNotifier {
   bool eqEnabled = false;
   List<double> eqGains = [];
 
-  int get bitrate => quality == 0 ? ConnectivityService.i.autoBitrate : qualityRates[quality];
+  int get bitrate {
+    final base = quality == 0 ? ConnectivityService.i.autoBitrate : qualityRates[quality];
+    if (dataSaver && !ConnectivityService.i.wifi && base > 96) return 96;
+    return base;
+  }
+
+  int get downloadBitrate => qualityRates[downloadQuality];
+
+  double get downloadFraction {
+    final b = downloadBitrate;
+    if (b >= 320) return 1;
+    if (b >= 160) return 0.66;
+    if (b >= 96) return 0.33;
+    return 0;
+  }
 
   double get qualityFraction {
     final b = bitrate;
@@ -46,6 +63,9 @@ class SettingsService extends ChangeNotifier {
     offlineMode = _p.getBool('offlineMode') ?? false;
     offlinePrompted = _p.getBool('offlinePrompted') ?? false;
     timeMixes = _p.getBool('timeMixes') ?? true;
+    dataSaver = _p.getBool('dataSaver') ?? false;
+    askDownload = _p.getBool('askDownload') ?? true;
+    downloadQuality = (_p.getInt('downloadQuality') ?? 3).clamp(1, qualityRates.length - 1);
     keepLiked = _p.getBool('keepLiked') ?? false;
     keepPlaylists = _p.getBool('keepPlaylists') ?? false;
     wifiOnly = _p.getBool('wifiOnly') ?? false;
@@ -79,6 +99,24 @@ class SettingsService extends ChangeNotifier {
     offlineMode = v;
     notifyListeners();
     await _p.setBool('offlineMode', v);
+  }
+
+  Future<void> setDataSaver(bool v) async {
+    dataSaver = v;
+    notifyListeners();
+    await _p.setBool('dataSaver', v);
+  }
+
+  Future<void> setAskDownload(bool v) async {
+    askDownload = v;
+    notifyListeners();
+    await _p.setBool('askDownload', v);
+  }
+
+  Future<void> setDownloadQuality(int v) async {
+    downloadQuality = v.clamp(1, qualityRates.length - 1);
+    notifyListeners();
+    await _p.setInt('downloadQuality', downloadQuality);
   }
 
   Future<void> setTimeMixes(bool v) async {
@@ -125,6 +163,9 @@ class SettingsService extends ChangeNotifier {
         'sp': speed,
         'om': offlineMode,
         'tm': timeMixes,
+        'ds': dataSaver,
+        'ad': askDownload,
+        'dq': downloadQuality,
         'kl': keepLiked,
         'kp': keepPlaylists,
         'wo': wifiOnly,
@@ -140,6 +181,9 @@ class SettingsService extends ChangeNotifier {
     speed = ((m['sp'] ?? speed) as num).toDouble();
     offlineMode = (m['om'] ?? offlineMode) as bool;
     timeMixes = (m['tm'] ?? timeMixes) as bool;
+    dataSaver = (m['ds'] ?? dataSaver) as bool;
+    askDownload = (m['ad'] ?? askDownload) as bool;
+    downloadQuality = ((m['dq'] ?? downloadQuality) as int).clamp(1, qualityRates.length - 1);
     keepLiked = (m['kl'] ?? keepLiked) as bool;
     keepPlaylists = (m['kp'] ?? keepPlaylists) as bool;
     wifiOnly = (m['wo'] ?? wifiOnly) as bool;
@@ -152,6 +196,9 @@ class SettingsService extends ChangeNotifier {
     await _p.setDouble('speed', speed);
     await _p.setBool('offlineMode', offlineMode);
     await _p.setBool('timeMixes', timeMixes);
+    await _p.setBool('dataSaver', dataSaver);
+    await _p.setBool('askDownload', askDownload);
+    await _p.setInt('downloadQuality', downloadQuality);
     await _p.setBool('keepLiked', keepLiked);
     await _p.setBool('keepPlaylists', keepPlaylists);
     await _p.setBool('wifiOnly', wifiOnly);

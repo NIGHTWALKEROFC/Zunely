@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:ui' as ui;
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -10,21 +9,7 @@ import '../models/track.dart';
 import '../widgets/logo.dart';
 
 class ShareService {
-  static String? _site;
-  static bool ownSite = false;
-
-  static Future<String> site() async {
-    if (_site != null) return _site!;
-    try {
-      final d = await FirebaseFirestore.instance.doc('config/site').get();
-      final u = '${d.data()?['websiteUrl'] ?? ''}';
-      ownSite = u.startsWith('https://');
-      _site = ownSite ? u : Config.developerSite;
-    } catch (_) {
-      _site = Config.developerSite;
-    }
-    return _site!;
-  }
+  static Future<String> site() async => Config.websiteHome;
 
   static Future<void> shareSong(Track t) async {
     final home = await site();

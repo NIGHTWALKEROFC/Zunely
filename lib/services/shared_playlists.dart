@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../core/config.dart';
 import '../models/playlist.dart';
 import '../models/track.dart';
 import '../screens/collection_screen.dart';
@@ -73,13 +74,7 @@ class SharedPlaylists {
       messenger.showSnackBar(const SnackBar(content: Text('Could not share this playlist. Try again.')));
       return;
     }
-    final home = await ShareService.site();
-    if (!ShareService.ownSite) {
-      await ShareService.shareText('Listen to my playlist "${p.name}" on Zunely.\nIn Zunely, open Library > + > Import and paste this code:\n$id');
-      return;
-    }
-    final base = home.endsWith('/') ? home : '$home/';
     await ShareService.shareText(
-        'Listen to my playlist "${p.name}" on Zunely\n${base}open.html?p=$id\nOr paste this code in Zunely: $id');
+        'Listen to my playlist "${p.name}" on Zunely\n${Config.websiteHome}open.html?p=$id\nOr paste this code in Zunely: $id');
   }
 }

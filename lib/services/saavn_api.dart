@@ -116,12 +116,13 @@ class SaavnApi {
     }
   }
 
-  static String withQuality(String url) {
+  static String withQuality(String url) => withBitrate(url, SettingsService.i.bitrate);
+
+  static String withBitrate(String url, int want) {
     if (!url.contains('saavncdn.com')) return url;
     final m = RegExp(r'_(12|48|96|160|320)\.mp4').firstMatch(url);
     if (m == null) return url;
     final have = int.parse(m.group(1)!);
-    final want = SettingsService.i.bitrate;
     if (want >= have) return url;
     return url.replaceFirst(m.group(0)!, '_$want.mp4');
   }
@@ -406,6 +407,29 @@ class SaavnApi {
     final top = j['topAlbums'];
     final list = top is Map ? top['albums'] : j['albums'];
     return _collections(list, forceKind: 'album').take(n).toList();
+  }
+
+  static final Map<String, List<ArtistPick>> _similar = {};
+
+  static Future<List<ArtistPick>> similarArtists(String id) async {
+    final hit = _similar[id];
+    if (hit != null) return hit;
+    final j = await _call('artist.getArtistPageDetails', {
+      'artistId': id,
+      'n_song': '1',
+      'n_album': '1',
+      'page': '0',
+      'sort_order': 'desc',
+      'category': 'popularity',
+    });
+    if (j is! Map || j['similarArtists'] is! List) return [];
+    final out = [
+      for (final a in j['similarArtists'] as List)
+        if (a is Map && '${a['id']}'.isNotEmpty && _clean(a['name'] ?? a['title']).isNotEmpty)
+          ArtistPick(_clean(a['name'] ?? a['title']), _image(a['image']), id: '${a['id']}')
+    ];
+    if (out.isNotEmpty) _similar[id] = out;
+    return out;
   }
 
   static Future<List<Track>> artistSongs(String id, {int max = 300}) async {

@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:ui' as ui;
 import 'package:http/http.dart' as http;
 import '../core/catalog.dart';
 import '../core/config.dart';
 import '../models/collection.dart';
 import '../models/track.dart';
 import 'artwork_service.dart';
+import 'chart_service.dart';
 import 'metadata_service.dart';
 import 'ranking.dart';
 import 'saavn_api.dart';
@@ -207,10 +209,21 @@ class MusicApi {
   static Future<List<Track>> searchYoutube(String q) => YoutubeService.search(q, limit: 20);
 
   static Future<List<Track>> trending({String? genre, String time = 'week'}) async {
-    final home = await SaavnApi.home();
-    if (home.trending.length >= 6) return home.trending;
-    final extra = await _safe(_audiusTrending(genre, time));
-    return ArtworkService.fill(Ranking.interleave([home.trending, extra]));
+    final langs = _saavnLangs(SaavnApi.languages);
+    final homes = await Future.wait([
+      for (final l in langs) SaavnApi.home(langs: [l]).then((h) => h.trending).catchError((_) => <Track>[])
+    ]);
+    var out = Ranking.interleave(homes);
+    if (out.length < 6) {
+      final cc = (ui.PlatformDispatcher.instance.locale.countryCode ?? 'US').toLowerCase();
+      final chart = await _safe(ChartService.topSongs(cc, limit: 15), seconds: 25);
+      out = Ranking.interleave([out, chart]);
+    }
+    if (out.length < 6) {
+      final extra = await _safe(_audiusTrending(null, time));
+      out = Ranking.interleave([out, extra]);
+    }
+    return ArtworkService.fill(out.take(20).toList());
   }
 
   static Future<List<Track>> search(String q) async {

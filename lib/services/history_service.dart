@@ -14,11 +14,17 @@ class HistoryService {
 
   static String get _key => Account.key('history_v1');
 
-  static Future<void> add(Track t) async {
-    final p = await SharedPreferences.getInstance();
-    final list = p.getStringList(_key) ?? [];
-    list.insert(0, jsonEncode({'t': t.toMap(), 'a': DateTime.now().millisecondsSinceEpoch}));
-    await p.setStringList(_key, list.take(_limit).toList());
+  static Future<void> _lock = Future.value();
+
+  static Future<void> add(Track t) {
+    final next = _lock.then((_) async {
+      final p = await SharedPreferences.getInstance();
+      final list = p.getStringList(_key) ?? [];
+      list.insert(0, jsonEncode({'t': t.toMap(), 'a': DateTime.now().millisecondsSinceEpoch}));
+      await p.setStringList(_key, list.take(_limit).toList());
+    });
+    _lock = next.catchError((_) {});
+    return next;
   }
 
   static Future<List<HistoryEntry>> load() async {

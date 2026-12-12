@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import '../models/playlist.dart';
 import '../models/track.dart';
-import '../services/download_service.dart';
 import '../services/music_api.dart';
 import '../services/shared_playlists.dart';
 import '../services/player_service.dart';
 import '../services/user_service.dart';
 import '../widgets/common.dart';
+import '../widgets/download_prompt.dart';
 import '../widgets/mini_player.dart';
 import 'playlist_builder_screen.dart';
 import '../widgets/track_actions.dart';
@@ -60,10 +60,7 @@ class PlaylistScreen extends StatelessWidget {
                   } else if (v == 'share') {
                     SharedPlaylists.share(context, p);
                   } else if (v == 'download') {
-                    for (final t in p.tracks) {
-                      DownloadService.i.cache(t);
-                    }
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Downloading playlist')));
+                    downloadMany(context, p.tracks);
                   } else {
                     _delete(context, p);
                   }
@@ -99,12 +96,12 @@ class PlaylistScreen extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                     child: Row(children: [
                       Expanded(child: Text('${p.tracks.length} songs', style: mono(context, size: 13))),
-                      OutlinedButton.icon(
-                        onPressed: () => PlayerService.i.play([...p.tracks]..shuffle(), 0),
-                        icon: const Icon(Icons.shuffle_rounded, size: 18),
-                        label: const Text('Shuffle'),
+                      IconButton(onPressed: () => SharedPlaylists.share(context, p), icon: const Icon(Icons.ios_share_rounded)),
+                      IconButton(
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlaylistBuilderScreen(targetId: p.id))),
+                        icon: const Icon(Icons.playlist_add_rounded),
                       ),
-                      const SizedBox(width: 8),
+                      IconButton(onPressed: () => downloadMany(context, p.tracks), icon: const Icon(Icons.download_rounded)),
                       FilledButton.icon(
                         onPressed: () => PlayerService.i.play(p.tracks, 0),
                         icon: const Icon(Icons.play_arrow_rounded),

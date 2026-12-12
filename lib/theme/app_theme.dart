@@ -11,15 +11,15 @@ const accents = <String, Color>{
 };
 
 ThemeData buildTheme(bool dark, Color primary) {
-  final bg = dark ? const Color(0xFF09090B) : const Color(0xFFF6F6F8);
+  final bg = dark ? const Color(0xFF09090B) : const Color(0xFFF2F2F6);
   final fg = dark ? const Color(0xFFF5F5F7) : const Color(0xFF111114);
   final card = dark ? const Color(0xFF141417) : const Color(0xFFFFFFFF);
-  final secondary = dark ? const Color(0xFF1C1C21) : const Color(0xFFECECF1);
-  final muted = dark ? const Color(0xFF9A9AA6) : const Color(0xFF64646E);
-  final accent = dark ? const Color(0xFF26262D) : const Color(0xFFE2E2E9);
-  final border = dark ? const Color(0x14FFFFFF) : const Color(0x14000000);
-  final borderStrong = dark ? const Color(0x29FFFFFF) : const Color(0x26000000);
-  final bar = dark ? const Color(0xFF0D0D10) : const Color(0xFFFFFFFF);
+  final secondary = dark ? const Color(0xFF1C1C21) : const Color(0xFFE6E6EC);
+  final muted = dark ? const Color(0xFF9A9AA6) : const Color(0xFF5E5E69);
+  final accent = dark ? const Color(0xFF26262D) : const Color(0xFFD9D9E2);
+  final border = dark ? const Color(0x14FFFFFF) : const Color(0x1A000000);
+  final borderStrong = dark ? const Color(0x29FFFFFF) : const Color(0x33000000);
+  final bar = dark ? const Color(0xFF0D0D10) : const Color(0xFFF2F2F6);
   final onPrimary = primary.computeLuminance() > 0.45 ? const Color(0xFF111114) : const Color(0xFFFFFFFF);
 
   final scheme = ColorScheme(

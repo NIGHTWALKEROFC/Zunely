@@ -10,14 +10,20 @@ void showLyricsSheet(BuildContext context, Track track) {
     showDragHandle: true,
     builder: (_) => SizedBox(
       height: MediaQuery.of(context).size.height * 0.88,
-      child: _LyricsView(track: track),
+      child: ListenableBuilder(
+        listenable: PlayerService.i,
+        builder: (_, __) {
+          final t = PlayerService.i.current ?? track;
+          return _LyricsView(key: ValueKey(t.id), track: t);
+        },
+      ),
     ),
   );
 }
 
 class _LyricsView extends StatefulWidget {
   final Track track;
-  const _LyricsView({required this.track});
+  const _LyricsView({super.key, required this.track});
   @override
   State<_LyricsView> createState() => _LyricsViewState();
 }
@@ -25,7 +31,14 @@ class _LyricsView extends StatefulWidget {
 class _LyricsViewState extends State<_LyricsView> {
   late final Future<Lyrics> _f = LyricsService.fetch(widget.track);
   final _keys = <int, GlobalKey>{};
+  final _sc = ScrollController();
   int _active = -1;
+
+  @override
+  void dispose() {
+    _sc.dispose();
+    super.dispose();
+  }
 
   int _indexAt(List<LyricLine> lines, Duration p) {
     var lo = -1;
@@ -40,12 +53,19 @@ class _LyricsViewState extends State<_LyricsView> {
   }
 
   void _follow(int i) {
-    if (i == _active) return;
+    if (i == _active || i < 0) return;
     _active = i;
     final ctx = _keys[i]?.currentContext;
     if (ctx != null) {
       Scrollable.ensureVisible(ctx, alignment: 0.35, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
+      return;
     }
+    if (!_sc.hasClients) return;
+    _sc.jumpTo((i * 64.0).clamp(0.0, _sc.position.maxScrollExtent));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _keys[i]?.currentContext;
+      if (c != null) Scrollable.ensureVisible(c, alignment: 0.35, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+    });
   }
 
   @override
@@ -89,6 +109,7 @@ class _LyricsViewState extends State<_LyricsView> {
                 final i = _indexAt(l.synced, pos.data ?? Duration.zero);
                 WidgetsBinding.instance.addPostFrameCallback((_) => _follow(i));
                 return ListView.builder(
+                  controller: _sc,
                   padding: const EdgeInsets.fromLTRB(24, 20, 24, 160),
                   itemCount: l.synced.length,
                   itemBuilder: (_, n) {

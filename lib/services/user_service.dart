@@ -85,9 +85,23 @@ class UserService {
   }
 
   static Future<void> ensure() async {
-    final s = await doc.get();
-    if (!s.exists) {
-      await doc.set({
+    DocumentSnapshot<Map<String, dynamic>>? cached;
+    try {
+      cached = await doc.get(const GetOptions(source: Source.cache));
+    } catch (_) {}
+    if (cached == null || !cached.exists) {
+      try {
+        final s = await doc.get().timeout(const Duration(seconds: 8));
+        if (!s.exists) await _create();
+      } catch (_) {
+        _create();
+      }
+    }
+    _listen();
+    _verify();
+  }
+
+  static Future<void> _create() => doc.set({
         'name': user.displayName ?? '',
         'email': user.email ?? '',
         'photo': user.photoURL ?? '',
@@ -98,16 +112,35 @@ class UserService {
         'createdAt': FieldValue.serverTimestamp(),
         'lastActive': FieldValue.serverTimestamp(),
       });
-    }
-    await touch();
+
+  static Future<void> _verify() async {
+    try {
+      final s = await doc.get().timeout(const Duration(seconds: 10));
+      if (!s.exists) await _create();
+      await touch();
+    } catch (_) {}
+  }
+
+  static void _listen() {
     reset();
     _likesSub = doc.collection('likes').orderBy('likedAt', descending: true).snapshots().listen((snap) {
-      final list = [for (final d in snap.docs) Track.fromMap(d.data())];
+      final list = <Track>[];
+      for (final d in snap.docs) {
+        try {
+          list.add(Track.fromMap(d.data()));
+        } catch (_) {}
+      }
       likedTracks.value = list;
       likedIds.value = {for (final t in list) t.id};
     });
     _listsSub = _playlists.orderBy('createdAt', descending: true).snapshots().listen((snap) {
-      playlists.value = [for (final d in snap.docs) Playlist.fromDoc(d.id, d.data())];
+      final out = <Playlist>[];
+      for (final d in snap.docs) {
+        try {
+          out.add(Playlist.fromDoc(d.id, d.data()));
+        } catch (_) {}
+      }
+      playlists.value = out;
     });
   }
 

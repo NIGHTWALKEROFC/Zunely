@@ -42,14 +42,15 @@ class UpdateService {
   static Future<UpdateInfo?> check() async {
     final info = await _fetch();
     final cur = await currentCode();
-    final newer = info != null && info.code > cur && info.url.isNotEmpty;
+    final newer = info != null && info.code > cur && info.url.startsWith('https://');
     available.value = newer ? info : null;
     return available.value;
   }
 
   static Future<String> download(UpdateInfo info, void Function(double) onProgress) async {
     final dir = await getExternalStorageDirectory() ?? await getTemporaryDirectory();
-    final path = '${dir.path}/zunely-${info.name}.apk';
+    if (!info.url.startsWith('https://')) throw Exception('blocked');
+    final path = '${dir.path}/zunely-${info.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_')}.apk';
     final client = http.Client();
     try {
       final res = await client.send(http.Request('GET', Uri.parse(info.url)));

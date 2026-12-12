@@ -8,6 +8,7 @@ import '../models/track.dart';
 import 'account.dart';
 import 'connectivity_service.dart';
 import 'settings_service.dart';
+import 'saavn_api.dart';
 import 'youtube_service.dart';
 
 class DownloadService extends ChangeNotifier {
@@ -16,11 +17,18 @@ class DownloadService extends ChangeNotifier {
 
   final Map<String, Track> _tracks = {};
   final Map<String, String> _paths = {};
+  final Map<String, String> _artById = {};
+  final Map<String, String> _arts = {};
   final Set<String> _cache = {};
   final Set<String> _smart = {};
   final Map<String, double> progress = {};
   final List<Track> _queue = [];
   final List<Track> _smartQueue = [];
+  final List<Track> _manual = [];
+  int batchTotal = 0;
+  int batchDone = 0;
+  bool _stop = false;
+  http.Client? _current;
   bool _working = false;
   Directory? _dir;
 
@@ -34,10 +42,15 @@ class DownloadService extends ChangeNotifier {
     await _dir!.create(recursive: true);
     _tracks.clear();
     _paths.clear();
+    _artById.clear();
+    _arts.clear();
     _cache.clear();
     _smart.clear();
     _queue.clear();
     _smartQueue.clear();
+    _manual.clear();
+    batchTotal = 0;
+    batchDone = 0;
     final p = await SharedPreferences.getInstance();
     for (final s in p.getStringList(_key) ?? <String>[]) {
       final m = jsonDecode(s) as Map<String, dynamic>;
@@ -48,12 +61,35 @@ class DownloadService extends ChangeNotifier {
         _paths[t.id] = path;
         if (m['auto'] == true) _cache.add(t.id);
         if (m['smart'] == true) _smart.add(t.id);
+        final art = '${m['art'] ?? ''}';
+        if (art.isNotEmpty && File(art).existsSync() && t.art.isNotEmpty) {
+          _artById[t.id] = art;
+          _arts[t.art] = art;
+        }
       }
     }
     notifyListeners();
   }
 
   String? pathFor(String id) => _paths[id];
+
+  String? artFor(String url) {
+    final p = _arts[url];
+    if (p == null) return null;
+    return File(p).existsSync() ? p : null;
+  }
+
+  Future<void> _saveArt(Track t) async {
+    if (t.art.isEmpty || _arts.containsKey(t.art) || _dir == null) return;
+    try {
+      final r = await http.get(Uri.parse(t.art)).timeout(const Duration(seconds: 10));
+      if (r.statusCode != 200 || r.bodyBytes.isEmpty) return;
+      final path = '${_dir!.path}/art_${t.id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}.jpg';
+      await File(path).writeAsBytes(r.bodyBytes);
+      _artById[t.id] = path;
+      _arts[t.art] = path;
+    } catch (_) {}
+  }
   bool isDownloaded(String id) => _paths.containsKey(id);
   bool isBusy(String id) => progress.containsKey(id);
   bool canDownload(Track t) => t.dl.isNotEmpty || t.url.isNotEmpty || t.id.startsWith('yt:');
@@ -71,16 +107,23 @@ class DownloadService extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     await p.setStringList(_key, [
       for (final t in _tracks.values)
-        jsonEncode({'track': t.toMap(), 'path': _paths[t.id], 'auto': _cache.contains(t.id), 'smart': _smart.contains(t.id)})
+        jsonEncode({
+          'track': t.toMap(),
+          'path': _paths[t.id],
+          'auto': _cache.contains(t.id),
+          'smart': _smart.contains(t.id),
+          'art': _artById[t.id] ?? '',
+        })
     ]);
   }
 
   Future<({Uri url, String ext, Map<String, String> headers})> _target(Track t) async {
     if (t.id.startsWith('yt:')) {
-      final r = await YoutubeService.resolve(t.id.substring(3));
+      final r = await YoutubeService.resolve(t.id.substring(3), fraction: SettingsService.i.downloadFraction);
       return (url: r.url, ext: r.mime == 'audio/mp4' ? 'm4a' : 'webm', headers: {'User-Agent': YoutubeService.userAgent});
     }
-    final link = t.dl.isNotEmpty ? t.dl : t.url;
+    final raw = t.dl.isNotEmpty ? t.dl : t.url;
+    final link = SaavnApi.withBitrate(raw, SettingsService.i.downloadBitrate);
     final ext = link.contains('.mp4') ? 'm4a' : 'mp3';
     return (url: Uri.parse(link), ext: ext, headers: const <String, String>{});
   }
@@ -98,6 +141,7 @@ class DownloadService extends ChangeNotifier {
     progress[t.id] = 0;
     notifyListeners();
     final client = http.Client();
+    _current = client;
     String? path;
     try {
       final target = await _target(t);
@@ -122,6 +166,7 @@ class DownloadService extends ChangeNotifier {
       _paths[t.id] = path;
       if (cache) _cache.add(t.id);
       if (smart) _smart.add(t.id);
+      await _saveArt(t);
       await _persist();
       if (cache) await _trim();
     } catch (e) {
@@ -132,9 +177,47 @@ class DownloadService extends ChangeNotifier {
       if (!cache && !smart) rethrow;
     } finally {
       client.close();
+      if (identical(_current, client)) _current = null;
       progress.remove(t.id);
       notifyListeners();
     }
+  }
+
+  int get queued => _manual.length + _smartQueue.length + _queue.length;
+
+  bool get busy => progress.isNotEmpty || queued > 0;
+
+  bool get waiting => progress.isEmpty && queued > 0 && _blocked;
+
+  double get batchProgress {
+    if (batchTotal == 0) return 0;
+    final part = progress.values.fold<double>(0, (a, b) => a + b);
+    return ((batchDone + part) / batchTotal).clamp(0.0, 1.0);
+  }
+
+  void enqueue(List<Track> list) {
+    var added = 0;
+    for (final t in list) {
+      if (!canDownload(t) || isDownloaded(t.id) || progress.containsKey(t.id) || _manual.any((x) => x.id == t.id)) continue;
+      _manual.add(t);
+      added++;
+    }
+    if (added == 0) return;
+    batchTotal += added;
+    _stop = false;
+    notifyListeners();
+    _drain();
+  }
+
+  void stopAll() {
+    _stop = true;
+    _manual.clear();
+    _smartQueue.clear();
+    _queue.clear();
+    batchTotal = 0;
+    batchDone = 0;
+    _current?.close();
+    notifyListeners();
   }
 
   bool get _blocked {
@@ -183,15 +266,29 @@ class DownloadService extends ChangeNotifier {
   Future<void> _drain() async {
     if (_working) return;
     _working = true;
-    while (_smartQueue.isNotEmpty || _queue.isNotEmpty) {
+    while (!_stop && (_manual.isNotEmpty || _smartQueue.isNotEmpty || _queue.isNotEmpty)) {
       if (_blocked) break;
-      if (_smartQueue.isNotEmpty) {
-        await download(_smartQueue.removeAt(0), smart: true);
-      } else {
-        await download(_queue.removeAt(0), cache: true);
-      }
+      var manual = false;
+      try {
+        if (_manual.isNotEmpty) {
+          manual = true;
+          await download(_manual.removeAt(0));
+        } else if (_smartQueue.isNotEmpty) {
+          await download(_smartQueue.removeAt(0), smart: true);
+        } else {
+          await download(_queue.removeAt(0), cache: true);
+        }
+      } catch (_) {}
+      if (manual && !_stop) batchDone++;
+      notifyListeners();
     }
+    if (_manual.isEmpty && progress.isEmpty) {
+      batchTotal = 0;
+      batchDone = 0;
+    }
+    _stop = false;
     _working = false;
+    notifyListeners();
   }
 
   Future<void> _trim() async {
@@ -209,6 +306,12 @@ class DownloadService extends ChangeNotifier {
 
   Future<void> remove(String id) async {
     final path = _paths.remove(id);
+    final art = _artById.remove(id);
+    if (art != null) {
+      _arts.removeWhere((_, v) => v == art);
+      final f = File(art);
+      if (f.existsSync()) f.deleteSync();
+    }
     _tracks.remove(id);
     _cache.remove(id);
     _smart.remove(id);
@@ -221,8 +324,7 @@ class DownloadService extends ChangeNotifier {
   }
 
   Future<void> removeAll() async {
-    _queue.clear();
-    _smartQueue.clear();
+    stopAll();
     for (final id in _paths.keys.toList()) {
       await remove(id);
     }

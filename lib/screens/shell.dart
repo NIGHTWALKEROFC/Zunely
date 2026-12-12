@@ -5,6 +5,7 @@ import '../services/player_service.dart';
 import '../services/shared_playlists.dart';
 import '../services/settings_service.dart';
 import '../services/update_service.dart';
+import '../widgets/download_banner.dart';
 import '../widgets/mini_player.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
@@ -109,6 +110,7 @@ class _ShellState extends State<Shell> {
         Expanded(
           child: IndexedStack(index: tab, children: const [HomeScreen(), SearchScreen(), LibraryScreen()]),
         ),
+        const DownloadBanner(),
         const MiniPlayer(),
       ]),
       bottomNavigationBar: NavigationBar(

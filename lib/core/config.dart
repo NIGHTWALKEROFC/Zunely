@@ -17,6 +17,7 @@ class Config {
   static const creator = 'Mohammed Rinshan';
   static const instagramMain = 'https://www.instagram.com/mohd.rinshann';
   static const instagramPersonal = 'https://www.instagram.com/rinsh.aannn';
+  static const websiteHome = 'https://nightwalkerofc.github.io/Zunely-Website/';
   static const developerSite = 'https://nightwalker0.blogspot.com/?m=1';
   static const upiId = '9744250740@fam';
   static const donateNote = 'Zunely support';

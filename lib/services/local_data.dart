@@ -35,23 +35,31 @@ class LocalData {
     CloudBackup.disable();
     Account.set(uid);
     await _migrate();
-    await TasteService.i.load();
-    await FollowService.i.load();
-    await SmartPlaylists.load();
-    await DownloadService.i.load();
+    await Future.wait([
+      TasteService.i.load(),
+      FollowService.i.load(),
+      SmartPlaylists.load(),
+      DownloadService.i.load(),
+    ]);
     SaavnApi.clearCache();
     MusicApi.clearCache();
     ChartService.clear();
-    final restored = await CloudBackup.restore();
-    if (restored) {
-      await FollowService.i.load();
-      await SmartPlaylists.load();
-    }
+    _background();
+  }
+
+  static Future<void> _background() async {
+    try {
+      PlayerService.i.restore();
+      final restored = await CloudBackup.restore();
+      if (restored) {
+        await FollowService.i.load();
+        await SmartPlaylists.load();
+      }
+    } catch (_) {}
     CloudBackup.enable();
     SmartDownloads.start();
     SmartDownloads.sync();
     Future.delayed(const Duration(seconds: 10), SmartPlaylists.refreshDue);
-    await PlayerService.i.restore();
   }
 
   static Future<void> deactivate() async {
