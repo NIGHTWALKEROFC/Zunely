@@ -6,7 +6,9 @@ import '../services/saavn_api.dart';
 import '../services/settings_service.dart';
 import 'import_screen.dart';
 import '../widgets/setup_animation.dart';
+import '../widgets/artist_avatar.dart';
 import '../widgets/common.dart';
+import '../widgets/keycap.dart';
 import '../services/user_service.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -272,7 +274,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final out = <ArtistPick>[];
     final seen = <String>{};
     void add(ArtistPick a, int depth) {
-      if (!seen.add(a.id.isEmpty ? a.name : a.id)) return;
+      if (!seen.add(ArtistImages.key(a.name))) return;
       out.add(a);
       if (depth < 3 && artists.contains(a.name)) {
         for (final x in (_similar[a.id] ?? const <ArtistPick>[]).take(4)) {
@@ -477,46 +479,61 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       );
     }
     return GridView.builder(
+      padding: const EdgeInsets.only(bottom: 12),
+      cacheExtent: 600,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 3, mainAxisSpacing: 14, crossAxisSpacing: 10, childAspectRatio: 0.78),
       itemCount: shown.length,
       itemBuilder: (_, i) {
         final a = shown[i];
         final sel = artists.contains(a.name);
-        return GestureDetector(
-          onTap: () {
-            setState(() => sel ? artists.remove(a.name) : artists.add(a.name));
-            if (!sel && a.id.isNotEmpty && !_similar.containsKey(a.id)) {
-              SaavnApi.similarArtists(a.id).then((list) {
-                if (mounted && list.isNotEmpty) setState(() => _similar[a.id] = list);
-              });
-            }
-          },
-          child: Column(children: [
-            Expanded(
-              child: AspectRatio(
-                aspectRatio: 1,
-                child: Stack(fit: StackFit.expand, children: [
-                  ClipOval(
-                    child: a.picture.isEmpty
-                        ? Container(color: cs.surfaceContainerHighest, child: const Icon(Icons.person))
-                        : Image.network(a.picture,
-                            fit: BoxFit.cover,
-                            cacheWidth: 200,
-                            errorBuilder: (_, __, ___) => Container(color: cs.surfaceContainerHighest)),
-                  ),
-                  if (sel)
-                    Container(
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: cs.primary.withOpacity(0.75)),
-                      child: Icon(Icons.check, color: cs.onPrimary, size: 34),
-                    ),
-                ]),
+        return RepaintBoundary(
+          key: ValueKey(ArtistImages.key(a.name)),
+          child: Pressable(
+            scale: 0.94,
+            onTap: () {
+              setState(() => sel ? artists.remove(a.name) : artists.add(a.name));
+              if (!sel && a.id.isNotEmpty && !_similar.containsKey(a.id)) {
+                SaavnApi.similarArtists(a.id).then((list) {
+                  if (mounted && list.isNotEmpty) setState(() => _similar[a.id] = list);
+                });
+              }
+            },
+            child: Column(children: [
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (_, box) {
+                    final d = box.biggest.shortestSide;
+                    return Center(
+                      child: SizedBox(
+                        width: d,
+                        height: d,
+                        child: Stack(fit: StackFit.expand, children: [
+                          ArtistAvatar(name: a.name, url: a.picture, size: d),
+                          AnimatedOpacity(
+                            opacity: sel ? 1 : 0,
+                            duration: const Duration(milliseconds: 180),
+                            child: Container(
+                              decoration: BoxDecoration(shape: BoxShape.circle, color: cs.primary.withOpacity(0.78)),
+                              child: AnimatedScale(
+                                scale: sel ? 1 : 0.4,
+                                duration: const Duration(milliseconds: 320),
+                                curve: springCurve,
+                                child: Icon(Icons.check_rounded, color: cs.onPrimary, size: 36),
+                              ),
+                            ),
+                          ),
+                        ]),
+                      ),
+                    );
+                  },
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(a.name,
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-          ]),
+              const SizedBox(height: 6),
+              Text(a.name,
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            ]),
+          ),
         );
       },
     );

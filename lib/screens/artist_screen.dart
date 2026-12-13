@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/collection.dart';
 import '../models/track.dart';
@@ -5,9 +6,24 @@ import '../services/follow_service.dart';
 import '../services/music_api.dart';
 import '../services/player_service.dart';
 import '../services/saavn_api.dart';
+import '../widgets/artist_avatar.dart';
 import '../widgets/common.dart';
+import '../widgets/keycap.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/track_actions.dart';
+
+Route<void> artistRoute(String name, String picture, {String id = ''}) => PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 300),
+      reverseTransitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (_, __, ___) => ArtistScreen(name: name, picture: picture, id: id),
+      transitionsBuilder: (_, a, __, child) {
+        final curved = CurvedAnimation(parent: a, curve: easeOutCurve);
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(position: Tween(begin: const Offset(0, 0.04), end: Offset.zero).animate(curved), child: child),
+        );
+      },
+    );
 
 class ArtistScreen extends StatefulWidget {
   final String name;
@@ -18,139 +34,215 @@ class ArtistScreen extends StatefulWidget {
   State<ArtistScreen> createState() => _ArtistScreenState();
 }
 
-class _Loaded {
-  final String name;
-  final String picture;
-  final List<Track> tracks;
-  final List<Collection> albums;
-  final String id;
-  const _Loaded(this.name, this.picture, this.tracks, this.albums, this.id);
-}
-
 class _ArtistScreenState extends State<ArtistScreen> {
-  late final Future<_Loaded> _f = _load();
+  String _id = '';
+  String _name = '';
+  String _picture = '';
+  List<Track> _tracks = [];
+  List<Collection> _albums = [];
+  List<ArtistPick> _related = [];
+  bool _loading = true;
+  bool _all = false;
 
-  Future<_Loaded> _load() async {
-    var id = widget.id;
-    if (id.isEmpty) {
-      final found = await SaavnApi.searchArtists(widget.name);
-      final want = widget.name.toLowerCase();
-      final match = found.where((a) => a.name.toLowerCase() == want).firstOrNull ?? found.firstOrNull;
-      if (match != null) id = match.id;
-    }
-    if (id.isNotEmpty) {
-      final results = await Future.wait([SaavnApi.artist(id), SaavnApi.artistSongs(id, max: 500)]);
-      final d = results[0] as SaavnDetail?;
-      final all = results[1] as List<Track>;
-      final seen = <String>{};
-      final merged = [
-        for (final t in [...?d?.tracks, ...all])
-          if (seen.add(t.id)) t
-      ];
-      if (d != null && merged.isNotEmpty) {
-        return _Loaded(
-          d.title.isEmpty ? widget.name : d.title,
-          widget.picture.isNotEmpty ? widget.picture : d.art,
-          merged,
-          d.albums,
-          id,
-        );
+  @override
+  void initState() {
+    super.initState();
+    _id = widget.id;
+    _name = widget.name;
+    _picture = widget.picture;
+    Future.delayed(const Duration(milliseconds: 260), _load);
+  }
+
+  Future<void> _load() async {
+    try {
+      if (_id.isEmpty) {
+        final found = await SaavnApi.searchArtists(widget.name);
+        final want = ArtistImages.key(widget.name);
+        final match = found.where((a) => ArtistImages.key(a.name) == want).firstOrNull ?? found.firstOrNull;
+        if (match != null) {
+          _id = match.id;
+          if (!ArtistImages.usable(_picture) && ArtistImages.usable(match.picture)) _picture = match.picture;
+        }
       }
+      if (_id.isEmpty) {
+        final t = await MusicApi.search(widget.name);
+        if (mounted) setState(() {
+          _tracks = t;
+          _loading = false;
+        });
+        return;
+      }
+      final detail = await SaavnApi.artist(_id);
+      if (!mounted) return;
+      setState(() {
+        if (detail != null) {
+          if (detail.title.isNotEmpty) _name = detail.title;
+          if (!ArtistImages.usable(_picture) && ArtistImages.usable(detail.art)) _picture = detail.art;
+          _tracks = detail.tracks;
+          _albums = detail.albums;
+        }
+        _loading = false;
+      });
+      unawaited(SaavnApi.similarArtists(_id).then((r) {
+        if (mounted) setState(() => _related = r.where((a) => ArtistImages.key(a.name) != ArtistImages.key(_name)).take(14).toList());
+      }));
+      final all = await SaavnApi.artistSongs(_id, max: 400);
+      if (!mounted || all.isEmpty) return;
+      final seen = <String>{};
+      setState(() => _tracks = [
+            for (final t in [..._tracks, ...all])
+              if (seen.add(t.id)) t
+          ]);
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
     }
-    final t = await MusicApi.search(widget.name);
-    return _Loaded(widget.name, widget.picture, t, const [], '');
+  }
+
+  Widget _header(ColorScheme cs) {
+    final list = _tracks;
+    return Column(children: [
+      EnterStagger(index: 0, child: Center(child: ArtistAvatar(name: _name, url: _picture, size: 168))),
+      EnterStagger(
+        index: 1,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
+          child: Text(_name,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.85)),
+        ),
+      ),
+      EnterStagger(
+        index: 2,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Text(list.isEmpty ? 'Artist' : 'Artist  ·  ${list.length} songs', style: TextStyle(color: cs.onSurfaceVariant)),
+        ),
+      ),
+      if (list.isNotEmpty)
+        EnterStagger(
+          index: 3,
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Keycap(width: 48, height: 48, radius: 16, onTap: () => showAddManyToPlaylist(context, list, name: _name), child: const Icon(Icons.playlist_add_rounded)),
+            const SizedBox(width: 10),
+            Keycap(width: 48, height: 48, radius: 16, onTap: () => PlayerService.i.play([...list]..shuffle(), 0), child: const Icon(Icons.shuffle_rounded)),
+            if (_id.isNotEmpty) ...[
+              const SizedBox(width: 10),
+              ListenableBuilder(
+                listenable: FollowService.i,
+                builder: (_, __) {
+                  final on = FollowService.i.isFollowing(_id);
+                  return Keycap(
+                    height: 48,
+                    radius: 16,
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    onTap: () => FollowService.i.toggle(_id, _name, _picture),
+                    child: Text(on ? 'Following' : 'Follow', style: TextStyle(color: on ? cs.primary : null)),
+                  );
+                },
+              ),
+            ],
+            const SizedBox(width: 10),
+            Keycap(
+              accent: true,
+              height: 48,
+              radius: 16,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              onTap: () => PlayerService.i.play(list, 0),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.play_arrow_rounded), SizedBox(width: 4), Text('Play')]),
+            ),
+          ]),
+        ),
+      const SizedBox(height: 22),
+    ]);
+  }
+
+  Widget _relatedRow(ColorScheme cs) {
+    if (_related.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 26),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const SectionTitle('Fans also like'),
+        SizedBox(
+          height: 136,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: _related.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 14),
+            itemBuilder: (_, i) {
+              final a = _related[i];
+              return Pressable(
+                scale: 0.95,
+                onTap: () => Navigator.push(context, artistRoute(a.name, a.picture, id: a.id)),
+                child: SizedBox(
+                  width: 96,
+                  child: Column(children: [
+                    ArtistAvatar(name: a.name, url: a.picture, size: 96),
+                    const SizedBox(height: 9),
+                    Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+              );
+            },
+          ),
+        ),
+      ]),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final list = _tracks;
+    final shown = _all ? list.length : list.length.clamp(0, 10);
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(),
       bottomNavigationBar: const SafeArea(child: MiniPlayer()),
-      body: FutureBuilder<_Loaded>(
-        future: _f,
-        builder: (_, s) {
-          if (!s.hasData) {
-            return Tinted(art: widget.picture, child: const Center(child: CircularProgressIndicator()));
-          }
-          final d = s.data!;
-          final list = d.tracks;
-          return Tinted(
-            art: d.picture,
-            height: 460,
-            child: ListView(
-              padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top + kToolbarHeight, bottom: 28),
-              children: [
-                Center(child: Cover(d.picture, size: 168, radius: 84)),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
-                  child: Text(d.name,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.8)),
+      body: Tinted(
+        art: _picture,
+        height: 460,
+        child: CustomScrollView(
+          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          slivers: [
+            SliverToBoxAdapter(child: SizedBox(height: MediaQuery.of(context).padding.top + kToolbarHeight)),
+            SliverToBoxAdapter(child: _header(cs)),
+            if (_loading)
+              const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())))
+            else if (list.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Text('No songs found for this artist.', textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
                 ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: Text('Artist', textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
-                ),
-                if (list.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text('${list.length} songs', textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+              )
+            else ...[
+              const SliverToBoxAdapter(child: SectionTitle('Popular')),
+              SliverList.builder(
+                itemCount: shown,
+                itemBuilder: (_, i) => TrackTile(track: list[i], list: list, index: i, numbered: true),
+              ),
+              if (list.length > 10)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(onPressed: () => setState(() => _all = !_all), child: Text(_all ? 'Show less' : 'Show all ${list.length} songs')),
+                    ),
                   ),
-                if (list.isNotEmpty)
-                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    IconButton.outlined(
-                      onPressed: () => showAddManyToPlaylist(context, list, name: d.name),
-                      icon: const Icon(Icons.playlist_add_rounded),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.outlined(
-                      onPressed: () => PlayerService.i.play([...list]..shuffle(), 0),
-                      icon: const Icon(Icons.shuffle_rounded),
-                    ),
-                    if (d.id.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      ListenableBuilder(
-                        listenable: FollowService.i,
-                        builder: (_, __) {
-                          final on = FollowService.i.isFollowing(d.id);
-                          return OutlinedButton(
-                            onPressed: () => FollowService.i.toggle(d.id, d.name, d.picture),
-                            style: on ? OutlinedButton.styleFrom(side: BorderSide(color: cs.primary)) : null,
-                            child: Text(on ? 'Following' : 'Follow'),
-                          );
-                        },
-                      ),
-                    ],
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: () => PlayerService.i.play(list, 0),
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('Play'),
-                    ),
-                  ]),
-                const SizedBox(height: 22),
-                if (list.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Text('No songs found for this artist.',
-                        textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
-                  )
-                else ...[
-                  const SectionTitle('Popular'),
-                  for (var i = 0; i < list.length; i++) TrackTile(track: list[i], list: list, index: i, numbered: true),
-                ],
-                if (d.albums.isNotEmpty) ...[
-                  const SizedBox(height: 24),
-                  CollectionRow(title: 'Albums', loader: () async => d.albums),
-                ],
-              ],
-            ),
-          );
-        },
+                ),
+            ],
+            SliverToBoxAdapter(child: _relatedRow(cs)),
+            if (_albums.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(padding: const EdgeInsets.only(top: 26), child: CollectionRow(title: 'Albums', loader: () async => _albums)),
+              ),
+            const SliverToBoxAdapter(child: SizedBox(height: 28)),
+          ],
+        ),
       ),
     );
   }

@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:async';
+import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -7,6 +9,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/track.dart';
 import 'account.dart';
 import 'connectivity_service.dart';
+import 'download_notifier.dart';
+import 'user_service.dart';
+import 'integrity.dart';
 import 'settings_service.dart';
 import 'saavn_api.dart';
 import 'youtube_service.dart';
@@ -25,14 +30,22 @@ class DownloadService extends ChangeNotifier {
   final List<Track> _queue = [];
   final List<Track> _smartQueue = [];
   final List<Track> _manual = [];
+  final Set<String> _silent = {};
+  int _failed = 0;
+  int _finished = 0;
   int batchTotal = 0;
   int batchDone = 0;
   bool _stop = false;
   http.Client? _current;
   bool _working = false;
   Directory? _dir;
+  final Map<String, int> _played = {};
+  bool _charging = true;
+  StreamSubscription<BatteryState>? _batterySub;
 
   String get _key => Account.key('downloads');
+
+  String get _playedKey => Account.key('download_played');
 
   List<Track> get tracks => _tracks.values.toList().reversed.toList();
 
@@ -52,6 +65,14 @@ class DownloadService extends ChangeNotifier {
     batchTotal = 0;
     batchDone = 0;
     final p = await SharedPreferences.getInstance();
+    _played.clear();
+    try {
+      final raw = p.getString(_playedKey);
+      if (raw != null) {
+        (jsonDecode(raw) as Map).forEach((k, v) => _played['$k'] = (v as num).toInt());
+      }
+    } catch (_) {}
+    _watchCharger();
     for (final s in p.getStringList(_key) ?? <String>[]) {
       final m = jsonDecode(s) as Map<String, dynamic>;
       final t = Track.fromMap(Map<String, dynamic>.from(m['track'] as Map));
@@ -69,6 +90,87 @@ class DownloadService extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  Future<void> _watchCharger() async {
+    try {
+      final b = Battery();
+      final state = await b.batteryState;
+      _charging = state == BatteryState.charging || state == BatteryState.full;
+      _batterySub ??= b.onBatteryStateChanged.listen((s) {
+        final now = s == BatteryState.charging || s == BatteryState.full;
+        final started = now && !_charging;
+        _charging = now;
+        if (started) _drain();
+      });
+    } catch (_) {
+      _charging = true;
+    }
+  }
+
+  bool get _waitingForCharger =>
+      SettingsService.i.chargerOnly && _manual.isNotEmpty && batchTotal >= 10 && !_charging;
+
+  Future<void> _savePlayed() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_playedKey, jsonEncode(_played));
+  }
+
+  void markPlayed(String id) {
+    if (!_paths.containsKey(id)) return;
+    _played[id] = DateTime.now().millisecondsSinceEpoch;
+    _savePlayed();
+  }
+
+  int bytesOf(String kind) {
+    var n = 0;
+    for (final e in _paths.entries) {
+      final isCache = _cache.contains(e.key);
+      final isSmart = _smart.contains(e.key);
+      final match = kind == 'cache' ? isCache : kind == 'smart' ? isSmart : (!isCache && !isSmart);
+      if (!match) continue;
+      final f = File(e.value);
+      if (f.existsSync()) n += f.lengthSync();
+    }
+    return n;
+  }
+
+  int countOf(String kind) => _paths.keys.where((id) {
+        final isCache = _cache.contains(id);
+        final isSmart = _smart.contains(id);
+        return kind == 'cache' ? isCache : kind == 'smart' ? isSmart : (!isCache && !isSmart);
+      }).length;
+
+  Future<void> clearKind(String kind) async {
+    for (final id in _paths.keys.toList()) {
+      final isCache = _cache.contains(id);
+      final isSmart = _smart.contains(id);
+      final match = kind == 'cache' ? isCache : kind == 'smart' ? isSmart : (!isCache && !isSmart);
+      if (match) await remove(id);
+    }
+  }
+
+  Future<int> cleanupStale() async {
+    if (!SettingsService.i.smartCleanup) return 0;
+    final cutoff = DateTime.now().subtract(const Duration(days: 60)).millisecondsSinceEpoch;
+    final keepLiked = SettingsService.i.keepLiked ? UserService.likedIds.value : <String>{};
+    final keepLists = SettingsService.i.keepPlaylists
+        ? {for (final p in UserService.playlists.value) ...p.tracks.map((t) => t.id)}
+        : <String>{};
+    var removed = 0;
+    for (final id in _paths.keys.toList()) {
+      final last = _played[id];
+      if (last == null) {
+        _played[id] = DateTime.now().millisecondsSinceEpoch;
+        continue;
+      }
+      if (last > cutoff || keepLiked.contains(id) || keepLists.contains(id)) continue;
+      await remove(id);
+      _played.remove(id);
+      removed++;
+    }
+    await _savePlayed();
+    return removed;
   }
 
   String? pathFor(String id) => _paths[id];
@@ -91,7 +193,7 @@ class DownloadService extends ChangeNotifier {
     } catch (_) {}
   }
   bool isDownloaded(String id) => _paths.containsKey(id);
-  bool isBusy(String id) => progress.containsKey(id);
+  bool isBusy(String id) => progress.containsKey(id) && !_silent.contains(id);
   bool canDownload(Track t) => t.dl.isNotEmpty || t.url.isNotEmpty || t.id.startsWith('yt:');
 
   int get totalBytes {
@@ -138,8 +240,10 @@ class DownloadService extends ChangeNotifier {
       return;
     }
     if (_dir == null) return;
+    final silent = cache || smart;
+    if (silent) _silent.add(t.id);
     progress[t.id] = 0;
-    notifyListeners();
+    if (!silent) notifyListeners();
     final client = http.Client();
     _current = client;
     String? path;
@@ -157,13 +261,14 @@ class DownloadService extends ChangeNotifier {
         got += chunk.length;
         if (total > 0) {
           progress[t.id] = got / total;
-          notifyListeners();
+          if (!silent) _announce(t);
         }
       }
       await sink.close();
       if (got < 20000) throw Exception('too small');
       _tracks[t.id] = t;
       _paths[t.id] = path;
+      _played.putIfAbsent(t.id, () => DateTime.now().millisecondsSinceEpoch);
       if (cache) _cache.add(t.id);
       if (smart) _smart.add(t.id);
       await _saveArt(t);
@@ -179,8 +284,18 @@ class DownloadService extends ChangeNotifier {
       client.close();
       if (identical(_current, client)) _current = null;
       progress.remove(t.id);
+      _silent.remove(t.id);
       notifyListeners();
     }
+  }
+
+  void _announce(Track t) {
+    final position = (batchDone + 1).clamp(1, batchTotal == 0 ? 1 : batchTotal);
+    DownloadNotifier.progress(
+      title: batchTotal > 1 ? 'Downloading $position of $batchTotal' : 'Downloading',
+      body: '${t.title} - ${t.artist}',
+      fraction: batchTotal > 0 ? batchProgress : (progress[t.id] ?? 0),
+    );
   }
 
   int get queued => _manual.length + _smartQueue.length + _queue.length;
@@ -196,6 +311,7 @@ class DownloadService extends ChangeNotifier {
   }
 
   void enqueue(List<Track> list) {
+    if (Integrity.bad) return;
     var added = 0;
     for (final t in list) {
       if (!canDownload(t) || isDownloaded(t.id) || progress.containsKey(t.id) || _manual.any((x) => x.id == t.id)) continue;
@@ -205,6 +321,7 @@ class DownloadService extends ChangeNotifier {
     if (added == 0) return;
     batchTotal += added;
     _stop = false;
+    DownloadNotifier.allow();
     notifyListeners();
     _drain();
   }
@@ -217,12 +334,16 @@ class DownloadService extends ChangeNotifier {
     batchTotal = 0;
     batchDone = 0;
     _current?.close();
+    _failed = 0;
+    _finished = 0;
+    DownloadNotifier.cancel();
     notifyListeners();
   }
 
   bool get _blocked {
     final c = ConnectivityService.i;
     if (!c.online) return true;
+    if (_waitingForCharger) return true;
     return SettingsService.i.wifiOnly && !c.wifi;
   }
 
@@ -267,24 +388,33 @@ class DownloadService extends ChangeNotifier {
     if (_working) return;
     _working = true;
     while (!_stop && (_manual.isNotEmpty || _smartQueue.isNotEmpty || _queue.isNotEmpty)) {
-      if (_blocked) break;
+      if (_blocked) {
+        if (_manual.isNotEmpty) DownloadNotifier.waiting(!ConnectivityService.i.online ? 'Waiting for a connection' : _waitingForCharger ? 'Waiting for your charger' : 'Waiting for Wi-Fi');
+        break;
+      }
       var manual = false;
       try {
         if (_manual.isNotEmpty) {
           manual = true;
           await download(_manual.removeAt(0));
+          _finished++;
         } else if (_smartQueue.isNotEmpty) {
           await download(_smartQueue.removeAt(0), smart: true);
         } else {
           await download(_queue.removeAt(0), cache: true);
         }
-      } catch (_) {}
+      } catch (_) {
+        if (manual) _failed++;
+      }
       if (manual && !_stop) batchDone++;
       notifyListeners();
     }
     if (_manual.isEmpty && progress.isEmpty) {
+      if (!_stop && (_finished > 0 || _failed > 0)) DownloadNotifier.finish(done: _finished, failed: _failed);
       batchTotal = 0;
       batchDone = 0;
+      _finished = 0;
+      _failed = 0;
     }
     _stop = false;
     _working = false;

@@ -4,13 +4,16 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import '../models/track.dart';
 import 'music_api.dart';
 import 'ranking.dart';
+import 'saavn_api.dart';
 import 'youtube_service.dart';
+import 'ytmusic_service.dart';
 
 class ImportResult {
   final String name;
   final List<Track> tracks;
   final int total;
-  const ImportResult(this.name, this.tracks, this.total);
+  final String source;
+  const ImportResult(this.name, this.tracks, this.total, this.source);
 }
 
 class ImportException implements Exception {
@@ -18,54 +21,103 @@ class ImportException implements Exception {
   const ImportException(this.message);
 }
 
+enum ImportSource { spotify, youtube, saavn, deezer, apple, unknown }
+
+typedef ImportProgress = void Function(int done, int total);
+
 class ImportService {
   static const _agent =
       'Mozilla/5.0 (Linux; Android 13; SM-G981B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36';
 
-  static bool isSupported(String url) {
-    final u = url.toLowerCase();
-    return u.contains('open.spotify.com') || u.contains('youtube.com') || u.contains('youtu.be');
+  static String extractLink(String input) {
+    final text = input.trim();
+    final spotifyUri = RegExp(r'spotify:(playlist|album):[A-Za-z0-9]+').firstMatch(text);
+    if (spotifyUri != null) return spotifyUri.group(0)!;
+    final url = RegExp(r'https?://[^\s<>"]+').firstMatch(text);
+    return url?.group(0) ?? text;
   }
 
-  static Future<ImportResult> run(String url, void Function(int done, int total) onProgress) async {
-    final text = url.trim();
-    final lower = text.toLowerCase();
-    if (lower.contains('open.spotify.com')) return _spotify(text, onProgress);
-    if (lower.contains('youtube.com') || lower.contains('youtu.be')) return _youtube(text, onProgress);
-    throw const ImportException('Paste a playlist link from another music app.');
+  static ImportSource detect(String input) {
+    final u = extractLink(input).toLowerCase();
+    if (u.contains('spotify.com') || u.contains('spotify.link') || u.startsWith('spotify:')) return ImportSource.spotify;
+    if (u.contains('youtube.com') || u.contains('youtu.be')) return ImportSource.youtube;
+    if (u.contains('jiosaavn.com') || u.contains('saavn.com')) return ImportSource.saavn;
+    if (u.contains('deezer.com') || u.contains('deezer.page.link') || u.contains('link.deezer.com')) return ImportSource.deezer;
+    if (u.contains('music.apple.com') || u.contains('itunes.apple.com')) return ImportSource.apple;
+    return ImportSource.unknown;
   }
 
-  static Future<ImportResult> _youtube(String url, void Function(int, int) onProgress) async {
-    final yt = YoutubeExplode();
+  static String label(ImportSource s) {
+    switch (s) {
+      case ImportSource.spotify:
+        return 'Spotify';
+      case ImportSource.youtube:
+        return 'YouTube Music';
+      case ImportSource.saavn:
+        return 'JioSaavn';
+      case ImportSource.deezer:
+        return 'Deezer';
+      case ImportSource.apple:
+        return 'Apple Music';
+      case ImportSource.unknown:
+        return '';
+    }
+  }
+
+  static bool isSupported(String input) => detect(input) != ImportSource.unknown;
+
+  static Future<ImportResult> run(String input, ImportProgress onProgress) async {
+    final link = extractLink(input);
+    switch (detect(input)) {
+      case ImportSource.spotify:
+        return _spotify(link, onProgress);
+      case ImportSource.youtube:
+        return _youtube(link, onProgress);
+      case ImportSource.saavn:
+        return _saavn(link, onProgress);
+      case ImportSource.deezer:
+        return _deezer(link, onProgress);
+      case ImportSource.apple:
+        return _apple(link, onProgress);
+      case ImportSource.unknown:
+        throw const ImportException('This link is not from a supported app. Use Spotify, YouTube Music, JioSaavn, Deezer or Apple Music.');
+    }
+  }
+
+  static Future<String> _resolve(String url) async {
     try {
-      final listId = RegExp(r'[?&]list=([A-Za-z0-9_-]+)').firstMatch(url)?.group(1);
-      if (listId == null) throw const ImportException('Paste a link that contains a playlist.');
-      final id = PlaylistId(listId);
-      var name = 'Imported playlist';
+      final client = http.Client();
       try {
-        name = (await yt.playlists.get(id)).title;
-      } catch (_) {}
-      final tracks = <Track>[];
-      await for (final v in yt.playlists.getVideos(id)) {
-        final t = YoutubeService.fromVideo(v);
-        if (t != null) tracks.add(t);
-        if (tracks.length >= 300) break;
-        if (tracks.length % 10 == 0) onProgress(tracks.length, tracks.length);
+        final req = http.Request('GET', Uri.parse(url))
+          ..followRedirects = true
+          ..maxRedirects = 6
+          ..headers['User-Agent'] = _agent;
+        final res = await client.send(req).timeout(const Duration(seconds: 12));
+        final finalUrl = res.request?.url.toString() ?? url;
+        await res.stream.drain();
+        return finalUrl;
+      } finally {
+        client.close();
       }
-      if (tracks.isEmpty) throw const ImportException('No songs found. Make sure the playlist is public.');
-      onProgress(tracks.length, tracks.length);
-      return ImportResult(name, Ranking.dedupe(tracks), tracks.length);
-    } on ImportException {
-      rethrow;
     } catch (_) {
-      throw const ImportException('Could not read this playlist. Make sure it is public.');
-    } finally {
-      yt.close();
+      return url;
+    }
+  }
+
+  static Future<String?> _page(String url, {Map<String, String> headers = const {}}) async {
+    try {
+      final r = await http
+          .get(Uri.parse(url), headers: {'User-Agent': _agent, 'Accept-Language': 'en-US,en;q=0.9', ...headers})
+          .timeout(const Duration(seconds: 18));
+      if (r.statusCode != 200) return null;
+      return utf8.decode(r.bodyBytes, allowMalformed: true);
+    } catch (_) {
+      return null;
     }
   }
 
   static dynamic _find(dynamic node, String key, [int depth = 0]) {
-    if (depth > 12) return null;
+    if (depth > 14) return null;
     if (node is Map) {
       if (node.containsKey(key)) return node[key];
       for (final v in node.values) {
@@ -81,34 +133,120 @@ class ImportService {
     return null;
   }
 
-  static Future<ImportResult> _spotify(String url, void Function(int, int) onProgress) async {
-    final m = RegExp(r'open\.spotify\.com/(?:intl-[a-z]+/)?(playlist|album)/([A-Za-z0-9]+)').firstMatch(url);
-    if (m == null) throw const ImportException('Paste a playlist or album link.');
+  static void _collect(dynamic node, bool Function(Map) test, List<Map> out, [int depth = 0]) {
+    if (depth > 16) return;
+    if (node is Map) {
+      if (test(node)) out.add(node);
+      for (final v in node.values) {
+        _collect(v, test, out, depth + 1);
+      }
+    } else if (node is List) {
+      for (final v in node) {
+        _collect(v, test, out, depth + 1);
+      }
+    }
+  }
+
+  static Future<ImportResult> _youtube(String url, ImportProgress onProgress) async {
+    final listId = RegExp(r'[?&]list=([A-Za-z0-9_-]+)').firstMatch(url)?.group(1) ??
+        RegExp(r'/browse/VL([A-Za-z0-9_-]+)').firstMatch(url)?.group(1);
+    if (listId == null) {
+      throw const ImportException('This looks like a single song. Paste a playlist link that contains list=.');
+    }
+    if (listId == 'LL' || listId == 'WL') {
+      throw const ImportException('Liked and Watch later lists are private. Add the songs to a public playlist first.');
+    }
+    onProgress(0, 0);
+    final viaMusic = await YtMusicService.playlist(listId);
+    if (viaMusic != null && viaMusic.tracks.isNotEmpty) {
+      final list = Ranking.dedupe(viaMusic.tracks);
+      onProgress(list.length, list.length);
+      return ImportResult(viaMusic.name, list, viaMusic.tracks.length, 'YouTube Music');
+    }
+    final yt = YoutubeExplode();
+    try {
+      final id = PlaylistId(listId);
+      var name = 'Imported playlist';
+      try {
+        name = (await yt.playlists.get(id)).title;
+      } catch (_) {}
+      final tracks = <Track>[];
+      try {
+        await for (final v in yt.playlists.getVideos(id).timeout(const Duration(seconds: 40))) {
+          final t = YoutubeService.fromVideo(v);
+          if (t != null) tracks.add(t);
+          if (tracks.length >= 500) break;
+        }
+      } catch (_) {}
+      if (tracks.isNotEmpty) {
+        onProgress(tracks.length, tracks.length);
+        return ImportResult(name, Ranking.dedupe(tracks), tracks.length, 'YouTube');
+      }
+    } finally {
+      yt.close();
+    }
+    final html = await _page('https://www.youtube.com/playlist?list=$listId', headers: {'Cookie': 'CONSENT=YES+1'});
+    if (html != null) {
+      final m = RegExp(r'ytInitialData\s*=\s*(\{.*?\});\s*</script>', dotAll: true).firstMatch(html);
+      if (m != null) {
+        try {
+          final data = jsonDecode(m.group(1)!);
+          final rows = <Map>[];
+          _collect(data, (n) => n.containsKey('playlistVideoRenderer'), rows);
+          final tracks = <Track>[];
+          for (final row in rows) {
+            final r = row['playlistVideoRenderer'];
+            if (r is! Map || '${r['videoId']}'.isEmpty) continue;
+            final title = '${(r['title'] as Map?)?['runs']?[0]?['text'] ?? ''}'.trim();
+            if (title.isEmpty) continue;
+            final artist = '${(r['shortBylineText'] as Map?)?['runs']?[0]?['text'] ?? ''}'.replaceAll(RegExp(r'\s*-\s*Topic$'), '').trim();
+            tracks.add(Track(
+              id: 'yt:${r['videoId']}',
+              title: title,
+              artist: artist.isEmpty ? 'Unknown artist' : artist,
+              art: 'https://i.ytimg.com/vi/${r['videoId']}/hqdefault.jpg',
+              url: '',
+              seconds: int.tryParse('${r['lengthSeconds']}') ?? 0,
+              source: 'YouTube',
+            ));
+          }
+          if (tracks.isNotEmpty) {
+            final name = '${_find(data, 'microformatDataRenderer') is Map ? (_find(data, 'microformatDataRenderer') as Map)['title'] : 'Imported playlist'}';
+            onProgress(tracks.length, tracks.length);
+            return ImportResult(name, Ranking.dedupe(tracks), tracks.length, 'YouTube');
+          }
+        } catch (_) {}
+      }
+    }
+    throw const ImportException('No songs could be read. Check that the playlist is set to Public or Unlisted and try again.');
+  }
+
+  static Future<ImportResult> _spotify(String link, ImportProgress onProgress) async {
+    var url = link;
+    if (url.toLowerCase().contains('spotify.link')) url = await _resolve(url);
+    final m = RegExp(r'(?:open\.spotify\.com/(?:intl-[a-z]+/)?(?:user/[^/]+/)?|spotify:)(playlist|album)[/:]([A-Za-z0-9]+)').firstMatch(url);
+    if (m == null) throw const ImportException('Paste a Spotify playlist or album link.');
     final kind = m.group(1)!;
     final id = m.group(2)!;
     String html = '';
-    for (final path in ['/embed/$kind/$id', '/embed/$kind/$id?utm_source=generator']) {
-      try {
-        final r = await http
-            .get(Uri.parse('https://open.spotify.com$path'), headers: {'User-Agent': _agent, 'Accept-Language': 'en-US,en;q=0.9'})
-            .timeout(const Duration(seconds: 15));
-        if (r.statusCode == 200 && r.body.contains('__NEXT_DATA__')) {
-          html = utf8.decode(r.bodyBytes);
-          break;
-        }
-      } catch (_) {}
+    for (final path in ['/embed/$kind/$id', '/embed/$kind/$id?utm_source=generator', '/embed/$kind/$id?theme=0']) {
+      final body = await _page('https://open.spotify.com$path');
+      if (body != null && body.contains('__NEXT_DATA__')) {
+        html = body;
+        break;
+      }
     }
-    if (html.isEmpty) throw const ImportException('Could not load this playlist. Check the link and your connection.');
+    if (html.isEmpty) throw const ImportException('Spotify did not respond. Check the link and your connection.');
     final data = RegExp(r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>', dotAll: true).firstMatch(html);
-    if (data == null) throw const ImportException('Could not read this link. Make sure the playlist is public.');
+    if (data == null) throw const ImportException('Could not read this Spotify link. Make sure the playlist is public.');
     dynamic json;
     try {
       json = jsonDecode(data.group(1)!);
     } catch (_) {
-      throw const ImportException('Could not read this link. Make sure the playlist is public.');
+      throw const ImportException('Could not read this Spotify link. Make sure the playlist is public.');
     }
     final list = _find(json, 'trackList');
-    if (list is! List || list.isEmpty) throw const ImportException('No songs found. Make sure the playlist is public.');
+    if (list is! List || list.isEmpty) throw const ImportException('No songs found. Make sure the playlist is public, not private.');
     final entity = _find(json, 'entity');
     final wanted = <MapEntry<String, String>>[];
     for (final t in list) {
@@ -118,6 +256,93 @@ class ImportService {
       if (title.isNotEmpty) wanted.add(MapEntry(title, artist));
     }
     final name = entity is Map ? '${entity['name'] ?? entity['title'] ?? 'Imported playlist'}' : 'Imported playlist';
+    return _match(name, wanted, onProgress, 'Spotify');
+  }
+
+  static Future<ImportResult> _saavn(String link, ImportProgress onProgress) async {
+    final m = RegExp(r'saavn\.com/(?:s/)?(featured|playlist|album)/[^/]+/([A-Za-z0-9_\-]+)').firstMatch(link) ??
+        RegExp(r'saavn\.com/(?:s/)?(featured|playlist|album)/([A-Za-z0-9_\-]+)(?:[/?#]|$)').firstMatch(link);
+    if (m == null) throw const ImportException('Paste a JioSaavn playlist or album link.');
+    final type = m.group(1) == 'album' ? 'album' : 'playlist';
+    final detail = await SaavnApi.byToken(m.group(2)!, type);
+    if (detail == null || detail.tracks.isEmpty) throw const ImportException('No songs found in this JioSaavn link.');
+    onProgress(detail.tracks.length, detail.tracks.length);
+    return ImportResult(detail.title.isEmpty ? 'Imported playlist' : detail.title, Ranking.dedupe(detail.tracks), detail.tracks.length, 'JioSaavn');
+  }
+
+  static Future<ImportResult> _deezer(String link, ImportProgress onProgress) async {
+    var url = link;
+    if (!url.contains('deezer.com/')) url = await _resolve(url);
+    final m = RegExp(r'deezer\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?(playlist|album)/(\d+)').firstMatch(url);
+    if (m == null) throw const ImportException('Paste a Deezer playlist or album link.');
+    final kind = m.group(1)!;
+    final id = m.group(2)!;
+    final head = await _page('https://api.deezer.com/$kind/$id');
+    if (head == null) throw const ImportException('Deezer did not respond. Check the link and your connection.');
+    final info = jsonDecode(head);
+    if (info is! Map || info['error'] != null) throw const ImportException('This Deezer playlist is private or does not exist.');
+    final wanted = <MapEntry<String, String>>[];
+    var next = 'https://api.deezer.com/$kind/$id/tracks?limit=100';
+    var guard = 0;
+    while (next.isNotEmpty && wanted.length < 400 && guard++ < 6) {
+      final body = await _page(next);
+      if (body == null) break;
+      final j = jsonDecode(body);
+      if (j is! Map) break;
+      for (final t in (j['data'] as List? ?? const [])) {
+        if (t is! Map) continue;
+        final title = '${t['title'] ?? ''}'.trim();
+        final artist = '${(t['artist'] as Map?)?['name'] ?? ''}'.trim();
+        if (title.isNotEmpty) wanted.add(MapEntry(title, artist));
+      }
+      next = '${j['next'] ?? ''}';
+    }
+    if (wanted.isEmpty) throw const ImportException('No songs found in this Deezer link.');
+    return _match('${info['title'] ?? 'Imported playlist'}', wanted, onProgress, 'Deezer');
+  }
+
+  static Future<ImportResult> _apple(String link, ImportProgress onProgress) async {
+    final html = await _page(link.replaceFirst('itunes.apple.com', 'music.apple.com'));
+    if (html == null) throw const ImportException('Apple Music did not respond. Check the link and your connection.');
+    final wanted = <MapEntry<String, String>>[];
+    var name = 'Imported playlist';
+    for (final m in RegExp(r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>', dotAll: true).allMatches(html)) {
+      try {
+        final j = jsonDecode(m.group(1)!);
+        final tracks = _find(j, 'track');
+        if (j is Map && '${j['name'] ?? ''}'.isNotEmpty) name = '${j['name']}';
+        if (tracks is List) {
+          for (final t in tracks) {
+            if (t is! Map) continue;
+            final title = '${t['name'] ?? ''}'.trim();
+            final by = t['byArtist'];
+            final artist = by is Map ? '${by['name'] ?? ''}' : (by is List && by.isNotEmpty && by.first is Map ? '${(by.first as Map)['name'] ?? ''}' : '');
+            if (title.isNotEmpty) wanted.add(MapEntry(title, artist.trim()));
+          }
+        }
+      } catch (_) {}
+    }
+    if (wanted.isEmpty) {
+      final blob = RegExp(r'<script[^>]*id="serialized-server-data"[^>]*>(.*?)</script>', dotAll: true).firstMatch(html);
+      if (blob != null) {
+        try {
+          final rows = <Map>[];
+          _collect(jsonDecode(blob.group(1)!), (n) => n.containsKey('artistName') && n.containsKey('title'), rows);
+          for (final r in rows) {
+            final title = '${r['title']}'.trim();
+            if (title.isNotEmpty) wanted.add(MapEntry(title, '${r['artistName']}'.trim()));
+          }
+        } catch (_) {}
+      }
+    }
+    if (wanted.isEmpty) throw const ImportException('No songs found. Make sure the Apple Music playlist is public.');
+    final seen = <String>{};
+    wanted.retainWhere((w) => seen.add('${w.key}|${w.value}'));
+    return _match(name, wanted, onProgress, 'Apple Music');
+  }
+
+  static Future<ImportResult> _match(
+      String name, List<MapEntry<String, String>> wanted, ImportProgress onProgress, String source) async {
     final found = <Track>[];
     var done = 0;
     for (var i = 0; i < wanted.length; i += 4) {
@@ -127,14 +352,14 @@ class ImportService {
           MusicApi.search('${w.key} ${w.value}').timeout(const Duration(seconds: 20), onTimeout: () => <Track>[])
       ]);
       for (var k = 0; k < chunk.length; k++) {
-        final pick = _match(chunk[k].key, chunk[k].value, results[k]);
+        final pick = _best(chunk[k].key, chunk[k].value, results[k]);
         if (pick != null) found.add(pick);
       }
       done += chunk.length;
       onProgress(done, wanted.length);
     }
     if (found.isEmpty) throw const ImportException('Could not match any songs from this playlist.');
-    return ImportResult(name, Ranking.dedupe(found), wanted.length);
+    return ImportResult(name, Ranking.dedupe(found), wanted.length, source);
   }
 
   static double _coverage(String title, Track t) {
@@ -145,7 +370,7 @@ class ImportService {
     return hit / words.length;
   }
 
-  static Track? _match(String title, String artist, List<Track> results) {
+  static Track? _best(String title, String artist, List<Track> results) {
     if (results.isEmpty) return null;
     final artistKey = Ranking.norm(Ranking.firstArtist(artist));
     Track? best;

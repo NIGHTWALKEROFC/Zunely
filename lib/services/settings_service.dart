@@ -13,7 +13,13 @@ class SettingsService extends ChangeNotifier {
 
   late SharedPreferences _p;
   bool autoplay = true;
-  bool skipSilence = false;
+  bool carAutoPlay = false;
+  bool carAutoPause = true;
+  bool chargerOnly = false;
+  bool smartCleanup = false;
+  bool albumFadeOnly = true;
+  int librarySort = 0;
+  int loudness = 0;
   bool autoSlide = true;
   bool offlineMode = false;
   bool offlinePrompted = false;
@@ -58,7 +64,13 @@ class SettingsService extends ChangeNotifier {
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
     autoplay = _p.getBool('autoplay') ?? true;
-    skipSilence = _p.getBool('skipSilence') ?? false;
+    carAutoPlay = _p.getBool('carAutoPlay') ?? false;
+    carAutoPause = _p.getBool('carAutoPause') ?? true;
+    chargerOnly = _p.getBool('chargerOnly') ?? false;
+    smartCleanup = _p.getBool('smartCleanup') ?? false;
+    albumFadeOnly = _p.getBool('albumFadeOnly') ?? true;
+    librarySort = (_p.getInt('librarySort') ?? 0).clamp(0, 2);
+    loudness = (_p.getInt('loudness') ?? 0).clamp(0, 3);
     autoSlide = _p.getBool('autoSlide') ?? true;
     offlineMode = _p.getBool('offlineMode') ?? false;
     offlinePrompted = _p.getBool('offlinePrompted') ?? false;
@@ -77,16 +89,52 @@ class SettingsService extends ChangeNotifier {
     eqGains = [for (final g in _p.getStringList('eqGains') ?? <String>[]) double.parse(g)];
   }
 
+  Future<void> setChargerOnly(bool v) async {
+    chargerOnly = v;
+    notifyListeners();
+    await _p.setBool('chargerOnly', v);
+  }
+
+  Future<void> setSmartCleanup(bool v) async {
+    smartCleanup = v;
+    notifyListeners();
+    await _p.setBool('smartCleanup', v);
+  }
+
+  Future<void> setAlbumFadeOnly(bool v) async {
+    albumFadeOnly = v;
+    notifyListeners();
+    await _p.setBool('albumFadeOnly', v);
+  }
+
+  Future<void> setLibrarySort(int v) async {
+    librarySort = v.clamp(0, 2);
+    notifyListeners();
+    await _p.setInt('librarySort', librarySort);
+  }
+
+  Future<void> setCarAutoPlay(bool v) async {
+    carAutoPlay = v;
+    notifyListeners();
+    await _p.setBool('carAutoPlay', v);
+  }
+
+  Future<void> setCarAutoPause(bool v) async {
+    carAutoPause = v;
+    notifyListeners();
+    await _p.setBool('carAutoPause', v);
+  }
+
   Future<void> setAutoplay(bool v) async {
     autoplay = v;
     notifyListeners();
     await _p.setBool('autoplay', v);
   }
 
-  Future<void> setSkipSilence(bool v) async {
-    skipSilence = v;
+  Future<void> setLoudness(int v) async {
+    loudness = v.clamp(0, 3);
     notifyListeners();
-    await _p.setBool('skipSilence', v);
+    await _p.setInt('loudness', loudness);
   }
 
   Future<void> setAutoSlide(bool v) async {
@@ -158,7 +206,7 @@ class SettingsService extends ChangeNotifier {
   Map<String, dynamic> export() => {
         'q': quality,
         'ap': autoplay,
-        'ss': skipSilence,
+        'ld': loudness,
         'as': autoSlide,
         'sp': speed,
         'om': offlineMode,
@@ -176,7 +224,7 @@ class SettingsService extends ChangeNotifier {
   Future<void> apply(Map<String, dynamic> m) async {
     quality = ((m['q'] ?? quality) as int).clamp(0, qualityRates.length - 1);
     autoplay = (m['ap'] ?? autoplay) as bool;
-    skipSilence = (m['ss'] ?? skipSilence) as bool;
+    loudness = ((m['ld'] ?? loudness) as num).toInt().clamp(0, 3);
     autoSlide = (m['as'] ?? autoSlide) as bool;
     speed = ((m['sp'] ?? speed) as num).toDouble();
     offlineMode = (m['om'] ?? offlineMode) as bool;
@@ -191,7 +239,7 @@ class SettingsService extends ChangeNotifier {
     crossfade = (m['cf'] ?? crossfade) as int;
     await _p.setInt('quality2', quality);
     await _p.setBool('autoplay', autoplay);
-    await _p.setBool('skipSilence', skipSilence);
+    await _p.setInt('loudness', loudness);
     await _p.setBool('autoSlide', autoSlide);
     await _p.setDouble('speed', speed);
     await _p.setBool('offlineMode', offlineMode);

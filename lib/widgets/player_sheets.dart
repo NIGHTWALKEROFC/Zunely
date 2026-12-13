@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/play_log.dart';
 import '../services/player_service.dart';
 import '../services/settings_service.dart';
 import '../services/user_service.dart';
@@ -104,6 +105,7 @@ void showQueueSheet(BuildContext context) {
                 const Expanded(
                   child: Text('Queue', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 ),
+                TextButton(onPressed: () => showHistorySheet(context), child: const Text('History')),
                 TextButton(
                   onPressed: () async {
                     final messenger = ScaffoldMessenger.of(context);
@@ -150,6 +152,63 @@ void showQueueSheet(BuildContext context) {
                   );
                 },
               ),
+            ),
+          ]);
+        },
+      ),
+    ),
+  );
+}
+
+String _ago(DateTime at) {
+  final m = DateTime.now().difference(at).inMinutes;
+  return m < 1 ? 'just now' : '$m min ago';
+}
+
+void showHistorySheet(BuildContext context) {
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheet) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.65,
+      minChildSize: 0.4,
+      maxChildSize: 0.95,
+      builder: (_, controller) => FutureBuilder<List<PlayEntry>>(
+        future: PlayLog.lastHour(),
+        builder: (_, snap) {
+          final cs = Theme.of(context).colorScheme;
+          final list = snap.data ?? const <PlayEntry>[];
+          return Column(children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Played in the last hour', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              ),
+            ),
+            Expanded(
+              child: snap.connectionState != ConnectionState.done
+                  ? const Center(child: CircularProgressIndicator())
+                  : list.isEmpty
+                      ? Center(child: Text('Nothing played yet.', style: TextStyle(color: cs.onSurfaceVariant)))
+                      : ListView.builder(
+                          controller: controller,
+                          itemCount: list.length,
+                          itemBuilder: (_, i) {
+                            final e = list[i];
+                            return ListTile(
+                              leading: Cover(e.track.art, size: 46, radius: 8),
+                              title: Text(e.track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                              subtitle: Text('${e.track.artist}  -  ${_ago(e.at)}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                              onTap: () {
+                                Navigator.pop(sheet);
+                                PlayerService.i.play([for (final x in list) x.track], i);
+                              },
+                            );
+                          },
+                        ),
             ),
           ]);
         },

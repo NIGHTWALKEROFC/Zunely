@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import '../models/collection.dart';
 import '../models/track.dart';
@@ -8,15 +7,14 @@ import '../screens/collection_screen.dart';
 import '../services/download_service.dart';
 import '../services/player_service.dart';
 import '../services/user_service.dart';
+import '../theme/app_theme.dart';
+import 'keycap.dart';
 import 'track_actions.dart';
 
 String fmt(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 
-TextStyle mono(BuildContext c, {double size = 12}) => TextStyle(
-      fontSize: size,
-      color: Theme.of(c).colorScheme.onSurfaceVariant,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
+TextStyle mono(BuildContext c, {double size = 12}) =>
+    monoStyle(size: size, color: Theme.of(c).colorScheme.onSurfaceVariant);
 
 final Map<String, Color> _tints = {};
 
@@ -26,7 +24,7 @@ Future<Color?> tintOf(String url) async {
   if (hit != null) return hit;
   try {
     final s = await ColorScheme.fromImageProvider(
-      provider: NetworkImage(url),
+      provider: ResizeImage(NetworkImage(url), width: 96),
       brightness: Brightness.dark,
     ).timeout(const Duration(seconds: 8));
     _tints[url] = s.primary;
@@ -124,7 +122,7 @@ class SectionTitle extends StatelessWidget {
       child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+            Text(title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -0.63)),
             if (subtitle != null)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
@@ -143,6 +141,7 @@ class TrackTile extends StatelessWidget {
   final List<Track> list;
   final int index;
   final VoidCallback? onRemove;
+  final VoidCallback? onPlayed;
   final bool numbered;
   const TrackTile({
     super.key,
@@ -150,61 +149,76 @@ class TrackTile extends StatelessWidget {
     required this.list,
     required this.index,
     this.onRemove,
+    this.onPlayed,
     this.numbered = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final sonic = Sonic.of(context);
     return ListenableBuilder(
       listenable: PlayerService.i,
       builder: (_, __) {
         final playing = PlayerService.i.current?.id == track.id;
-        return InkWell(
-          onTap: () => PlayerService.i.play(list, index),
-          onLongPress: () => showTrackActions(context, track, onRemove: onRemove),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 7, 0, 7),
-            child: Row(children: [
-              if (numbered)
-                SizedBox(
-                  width: 28,
-                  child: Text('${index + 1}',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w700, color: playing ? cs.primary : cs.onSurfaceVariant)),
-                ),
-              Stack(alignment: Alignment.center, children: [
-                Cover(track.art, size: 52, radius: 8),
-                if (playing)
-                  Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
-                    child: Icon(Icons.graphic_eq_rounded, color: cs.primary),
+        return EnterStagger(
+          index: index,
+          child: Pressable(
+            onTap: () {
+              onPlayed?.call();
+              PlayerService.i.play(list, index);
+            },
+            onLongPress: () => showTrackActions(context, track, onRemove: onRemove),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: easeOutCurve,
+              margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+              padding: const EdgeInsets.fromLTRB(8, 7, 0, 7),
+              decoration: BoxDecoration(
+                color: playing ? cs.surface : Colors.transparent,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: playing ? cs.primary : Colors.transparent),
+                boxShadow: playing ? sonic.deck : const [],
+              ),
+              child: Row(children: [
+                if (numbered)
+                  SizedBox(
+                    width: 30,
+                    child: Text((index + 1).toString().padLeft(2, '0'),
+                        style: monoStyle(size: 12.5, color: playing ? cs.primary : cs.onSurfaceVariant, weight: FontWeight.w600)),
                   ),
-              ]),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(track.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontWeight: FontWeight.w700, fontSize: 15, color: playing ? cs.primary : null)),
-                  const SizedBox(height: 3),
-                  Text(track.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                Stack(alignment: Alignment.center, children: [
+                  Cover(track.art, size: 52, radius: 10),
+                  if (playing)
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
+                      child: Center(child: EqBars(running: PlayerService.i.player.playing)),
+                    ),
                 ]),
-              ),
-              LikeButton(track),
-              IconButton(
-                iconSize: 22,
-                onPressed: () => showTrackActions(context, track, onRemove: onRemove),
-                icon: Icon(Icons.more_vert_rounded, color: cs.onSurfaceVariant),
-              ),
-            ]),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(track.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: playing ? cs.primary : null)),
+                    const SizedBox(height: 3),
+                    Text(track.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                  ]),
+                ),
+                LikeButton(track),
+                IconButton(
+                  iconSize: 22,
+                  onPressed: () => showTrackActions(context, track, onRemove: onRemove),
+                  icon: Icon(Icons.more_vert_rounded, color: cs.onSurfaceVariant),
+                ),
+              ]),
+            ),
           ),
         );
       },
@@ -212,23 +226,59 @@ class TrackTile extends StatelessWidget {
   }
 }
 
-class LikeButton extends StatelessWidget {
+class LikeButton extends StatefulWidget {
   final Track track;
   final double size;
   const LikeButton(this.track, {super.key, this.size = 22});
 
   @override
+  State<LikeButton> createState() => _LikeButtonState();
+}
+
+class _LikeButtonState extends State<LikeButton> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
+  late bool _was = UserService.likedIds.value.contains(widget.track.id);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  double _scale(double t) {
+    if (t < 0.35) return 1 + 0.42 * (t / 0.35);
+    if (t < 0.7) return 1.42 - 0.52 * ((t - 0.35) / 0.35);
+    return 0.9 + 0.1 * ((t - 0.7) / 0.3);
+  }
+
+  double _turn(double t) {
+    if (t < 0.35) return -0.17 * (t / 0.35);
+    if (t < 0.7) return -0.17 + 0.28 * ((t - 0.35) / 0.35);
+    return 0.105 * (1 - (t - 0.7) / 0.3);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final like = Sonic.of(context).like;
     return ValueListenableBuilder<Set<String>>(
       valueListenable: UserService.likedIds,
       builder: (_, ids, __) {
-        final liked = ids.contains(track.id);
+        final liked = ids.contains(widget.track.id);
+        if (liked && !_was) _c.forward(from: 0);
+        _was = liked;
         return IconButton(
-          iconSize: size,
-          onPressed: () => UserService.toggleLike(track),
-          icon: Icon(liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-              color: liked ? cs.primary : cs.onSurfaceVariant),
+          iconSize: widget.size,
+          onPressed: () => UserService.toggleLike(widget.track),
+          icon: AnimatedBuilder(
+            animation: _c,
+            builder: (_, child) => Transform.rotate(
+              angle: _c.isAnimating ? _turn(_c.value) : 0,
+              child: Transform.scale(scale: _c.isAnimating ? _scale(_c.value) : 1, child: child),
+            ),
+            child: Icon(liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                color: liked ? like : cs.onSurfaceVariant),
+          ),
         );
       },
     );
@@ -244,7 +294,8 @@ class TrackCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
+    return Pressable(
+      scale: 0.96,
       onTap: () => PlayerService.i.play(list, index),
       onLongPress: () => showTrackActions(context, track),
       child: SizedBox(
@@ -270,7 +321,8 @@ class CollectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
+    return Pressable(
+      scale: 0.96,
       onTap: () => Navigator.push(
           context, MaterialPageRoute(builder: (_) => CollectionScreen(remote: collection))),
       child: SizedBox(

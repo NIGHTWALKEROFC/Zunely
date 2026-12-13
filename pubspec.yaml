@@ -28,6 +28,11 @@ dependencies:
   share_plus: ^10.1.4
   app_links: ^6.3.3
   home_widget: ^0.7.0
+  google_fonts: ^6.2.1
+  flutter_local_notifications: ^17.2.4
+  crypto: ^3.0.5
+  audio_session: ^0.1.21
+  battery_plus: ^6.0.3
 
 flutter:
   uses-material-design: true

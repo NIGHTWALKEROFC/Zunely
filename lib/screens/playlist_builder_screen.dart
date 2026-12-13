@@ -14,7 +14,6 @@ class PlaylistBuilderScreen extends StatefulWidget {
 class _PlaylistBuilderScreenState extends State<PlaylistBuilderScreen> {
   final _name = TextEditingController();
   final Set<String> _languages = {};
-  final Set<String> _genres = {};
   final Set<String> _artists = {};
   List<String> _knownArtists = [];
   int _count = 50;
@@ -40,8 +39,8 @@ class _PlaylistBuilderScreenState extends State<PlaylistBuilderScreen> {
   }
 
   Future<void> _build() async {
-    if (_languages.isEmpty && _genres.isEmpty && _artists.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pick at least one language, genre or artist')));
+    if (_languages.isEmpty && _artists.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pick at least one language or artist')));
       return;
     }
     setState(() => _busy = true);
@@ -51,7 +50,7 @@ class _PlaylistBuilderScreenState extends State<PlaylistBuilderScreen> {
         : <String>{for (final t in (UserService.playlists.value.where((p) => p.id == target).firstOrNull?.tracks ?? [])) t.id};
     final tracks = await PlaylistBuilder.build(
       languages: _languages.toList(),
-      genres: _genres.toList(),
+      genres: const [],
       artists: _artists.toList(),
       count: _count,
       exclude: exclude,
@@ -115,8 +114,6 @@ class _PlaylistBuilderScreenState extends State<PlaylistBuilderScreen> {
         ],
         _title('Languages'),
         _chips(Catalog.languages.take(16).toList(), _languages),
-        _title('Genres and moods'),
-        _chips([...Catalog.genres, ...Catalog.moods.where((m) => !Catalog.genres.contains(m))], _genres),
         if (_knownArtists.isNotEmpty) ...[
           _title('Artists', 'Optional'),
           _chips(_knownArtists, _artists),

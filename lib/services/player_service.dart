@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
@@ -8,6 +9,8 @@ import '../models/track.dart';
 import 'account.dart';
 import 'connectivity_service.dart';
 import 'download_service.dart';
+import 'integrity.dart';
+import 'play_log.dart';
 import 'history_service.dart';
 import 'widget_service.dart';
 import 'music_api.dart';
@@ -22,10 +25,11 @@ class PlayerService extends ChangeNotifier {
   static final i = PlayerService._();
 
   final equalizer = AndroidEqualizer();
+  final loudness = AndroidLoudnessEnhancer();
   final notice = ValueNotifier<String?>(null);
 
   late final AudioPlayer player = AudioPlayer(
-    audioPipeline: AudioPipeline(androidAudioEffects: [equalizer]),
+    audioPipeline: AudioPipeline(androidAudioEffects: [equalizer, loudness]),
     audioLoadConfiguration: const AudioLoadConfiguration(
       androidLoadControl: AndroidLoadControl(
         minBufferDuration: Duration(seconds: 30),
@@ -41,9 +45,9 @@ class PlayerService extends ChangeNotifier {
   int index = 0;
   ConcatenatingAudioSource? _concat;
   bool _extending = false;
-  Timer? _sleepTimer;
   Timer? _ticker;
   DateTime? sleepAt;
+  final sleepLeft = ValueNotifier<Duration?>(null);
   bool sleepAfterSong = false;
   Track? _tracking;
   int _heard = 0;
@@ -58,6 +62,7 @@ class PlayerService extends ChangeNotifier {
     player.playerStateStream.listen(_onState);
     player.playbackEventStream.listen((_) {}, onError: _onError);
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      _checkSleep();
       if (_tracking != null && player.playing && player.processingState == ProcessingState.ready) _heard++;
       if (player.playing && ++_saveTick % 5 == 0) _saveResume();
     });
@@ -74,12 +79,16 @@ class PlayerService extends ChangeNotifier {
       _tracking = t;
       _heard = 0;
       RecentStore.add(t);
+      PlayLog.add(t);
     }
     notifyListeners();
     if (sleepAfterSong) {
       sleepAfterSong = false;
       player.pause();
+      player.seek(Duration.zero);
+      notifyListeners();
     }
+    DownloadService.i.markPlayed(t.id);
     _cacheCurrent(t);
     _extend(force: false);
     WidgetService.update(t, player.playing);
@@ -87,25 +96,51 @@ class PlayerService extends ChangeNotifier {
   }
 
   void _fade() {
-    final cf = SettingsService.i.crossfade;
-    if (cf == 0 || !player.playing) {
-      if (_volume != 1) {
-        _volume = 1;
-        player.setVolume(1);
-      }
-      return;
-    }
-    final dur = player.duration;
-    if (dur == null) return;
-    final pos = player.position.inMilliseconds;
-    final fade = cf * 1000;
     var v = 1.0;
-    final left = dur.inMilliseconds - pos;
-    if (left < fade && index < queue.length - 1) v = (left / fade).clamp(0.0, 1.0);
-    if (pos < fade) v = v < pos / fade ? v : (pos / fade).clamp(0.15, 1.0);
-    if ((v - _volume).abs() > 0.04) {
+    if (player.playing) {
+      final cf = SettingsService.i.crossfade;
+      final dur = player.duration;
+      if (cf > 0 && dur != null) {
+        final pos = player.position.inMilliseconds;
+        final fade = cf * 1000;
+        final left = dur.inMilliseconds - pos;
+        final onlyAlbums = SettingsService.i.albumFadeOnly;
+        final fadeOut = index < queue.length - 1 && !(onlyAlbums && _sameAlbum(index, index + 1));
+        final fadeIn = index > 0 && !(onlyAlbums && _sameAlbum(index - 1, index));
+        if (fadeOut && left < fade) v = (left / fade).clamp(0.0, 1.0);
+        if (fadeIn && pos < fade) v = v < pos / fade ? v : (pos / fade).clamp(0.15, 1.0);
+      }
+      final at = sleepAt;
+      if (at != null) {
+        final left = at.difference(DateTime.now()).inMilliseconds;
+        if (left < 8000) v = math.min(v, (left / 8000).clamp(0.0, 1.0));
+      }
+    }
+    if ((v - _volume).abs() > 0.04 || (v == 1 && _volume != 1)) {
       _volume = v;
       player.setVolume(v);
+    }
+  }
+
+  bool _sameAlbum(int a, int b) {
+    if (a < 0 || b < 0 || a >= queue.length || b >= queue.length) return false;
+    final x = queue[a].art;
+    return x.isNotEmpty && x == queue[b].art;
+  }
+
+  void _checkSleep() {
+    final at = sleepAt;
+    if (at == null) return;
+    final left = at.difference(DateTime.now());
+    if (left <= Duration.zero) {
+      sleepAt = null;
+      sleepLeft.value = null;
+      player.pause();
+      _volume = 1;
+      player.setVolume(1);
+      notifyListeners();
+    } else {
+      sleepLeft.value = left;
     }
   }
 
@@ -163,7 +198,9 @@ class PlayerService extends ChangeNotifier {
 
   Future<void> applySettings() async {
     try {
-      await player.setSkipSilenceEnabled(SettingsService.i.skipSilence);
+      final level = SettingsService.i.loudness;
+      await loudness.setEnabled(level > 0);
+      await loudness.setTargetGain(const [0.0, 2.0, 4.0, 6.0][level]);
       await player.setSpeed(SettingsService.i.speed);
     } catch (_) {}
   }
@@ -197,6 +234,7 @@ class PlayerService extends ChangeNotifier {
   }
 
   Future<void> play(List<Track> list, int start) async {
+    if (Integrity.bad) return;
     var tracks = [...list];
     var from = start.clamp(0, tracks.isEmpty ? 0 : tracks.length - 1);
     if (!ConnectivityService.i.online) {
@@ -274,16 +312,12 @@ class PlayerService extends ChangeNotifier {
   }
 
   void setSleep(Duration? d, {bool afterSong = false}) {
-    _sleepTimer?.cancel();
-    sleepAt = null;
     sleepAfterSong = afterSong;
-    if (d != null) {
-      sleepAt = DateTime.now().add(d);
-      _sleepTimer = Timer(d, () {
-        player.pause();
-        sleepAt = null;
-        notifyListeners();
-      });
+    sleepAt = d == null ? null : DateTime.now().add(d);
+    sleepLeft.value = d;
+    if (d == null && !afterSong) {
+      _volume = 1;
+      player.setVolume(1);
     }
     notifyListeners();
   }

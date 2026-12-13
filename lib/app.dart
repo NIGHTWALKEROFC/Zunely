@@ -103,7 +103,7 @@ class _SignedInState extends State<SignedIn> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _beat = Timer.periodic(const Duration(minutes: 4), (_) => UserService.touch());
+    _beat = Timer.periodic(const Duration(minutes: 10), (_) => UserService.touch());
   }
 
   @override

@@ -4,6 +4,7 @@ import '../services/settings_service.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/settings_parts.dart';
 import 'downloads_screen.dart';
+import 'storage_screen.dart';
 
 class DownloadSettingsScreen extends StatelessWidget {
   const DownloadSettingsScreen({super.key});
@@ -13,25 +14,26 @@ class DownloadSettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Downloads')),
-      body: ListenableBuilder(
-        listenable: Listenable.merge([SettingsService.i, DownloadService.i]),
-        builder: (_, __) {
-          final s = SettingsService.i;
-          final ds = DownloadService.i;
-          return ListView(padding: const EdgeInsets.only(bottom: 40), children: [
+    return ListenableBuilder(
+      listenable: Listenable.merge([SettingsService.i, DownloadService.i]),
+      builder: (_, __) {
+        final s = SettingsService.i;
+        final ds = DownloadService.i;
+        const limits = [512, 1024, 2048, 4096, 8192];
+        return SettingsPage(title: 'Downloads', children: [
+          SettingsGroup(children: [
             SettingsRow(
               'Your downloads',
               value: '${ds.tracks.length} songs',
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DownloadsScreen())),
             ),
-            const SettingsHeader('Saving songs'),
-            SettingsSwitch('Save songs as I play them', s.offlineMode, s.setOfflineMode,
-                hint: 'Songs you listen to are kept on this phone for offline use'),
+          ]),
+          SettingsGroup(title: 'Saving songs', children: [
+            SettingsSwitch('Save songs as I play them', s.offlineMode, s.setOfflineMode, hint: 'Played songs are kept on this phone for offline use'),
             SettingsSwitch('Keep liked songs', s.keepLiked, s.setKeepLiked, hint: 'Always available offline'),
             SettingsSwitch('Keep my playlists', s.keepPlaylists, s.setKeepPlaylists, hint: 'Always available offline'),
-            const SettingsHeader('Network'),
+          ]),
+          SettingsGroup(title: 'Network', children: [
             SettingsRow(
               'Download over',
               value: s.wifiOnly ? 'Wi-Fi only' : 'Wi-Fi and mobile data',
@@ -44,7 +46,14 @@ class DownloadSettingsScreen extends StatelessWidget {
               ),
             ),
             SettingsSwitch('Data saver', s.dataSaver, s.setDataSaver, hint: 'Streams at lower quality on mobile data'),
-            const SettingsHeader('Quality'),
+          ]),
+          SettingsGroup(title: 'Battery and cleanup', children: [
+            SettingsSwitch('Big downloads only on charger', s.chargerOnly, s.setChargerOnly,
+                hint: 'Batches of 10 or more songs wait until the phone is charging'),
+            SettingsSwitch('Remove songs I have not played in 60 days', s.smartCleanup, s.setSmartCleanup,
+                hint: 'Checked once a day. Liked songs and playlist songs stay when kept above'),
+          ]),
+          SettingsGroup(title: 'Quality', children: [
             SettingsRow(
               'Download quality',
               value: SettingsService.qualityNames[s.downloadQuality],
@@ -58,20 +67,21 @@ class DownloadSettingsScreen extends StatelessWidget {
               ),
             ),
             SettingsSwitch('Ask before downloading', s.askDownload, s.setAskDownload),
-            const SettingsHeader('Storage'),
+          ]),
+          SettingsGroup(title: 'Storage', children: [
             SettingsRow(
               'Storage limit',
               value: _size(s.storageLimitMb),
+              hint: 'Applies to songs saved automatically',
               onTap: () => showChoiceSheet(
                 context,
                 title: 'Storage limit',
-                labels: [for (final mb in const [512, 1024, 2048, 4096, 8192]) _size(mb)],
-                hints: const ['Auto-saved songs only', 'Auto-saved songs only', 'Auto-saved songs only', 'Auto-saved songs only', 'Auto-saved songs only'],
-                selected: const [512, 1024, 2048, 4096, 8192].indexOf(s.storageLimitMb).clamp(0, 4),
-                onPick: (i) => s.setStorageLimit(const [512, 1024, 2048, 4096, 8192][i]),
+                labels: [for (final mb in limits) _size(mb)],
+                selected: limits.indexOf(s.storageLimitMb).clamp(0, limits.length - 1),
+                onPick: (i) => s.setStorageLimit(limits[i]),
               ),
             ),
-            SettingsRow('Used on this phone', value: '${(ds.totalBytes / 1048576).toStringAsFixed(0)} MB'),
+            SettingsRow('Storage', value: '${(ds.totalBytes / 1048576).toStringAsFixed(0)} MB', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StorageScreen()))),
             SettingsRow(
               'Delete all downloads',
               color: ds.tracks.isEmpty ? cs.onSurfaceVariant : cs.error,
@@ -92,9 +102,9 @@ class DownloadSettingsScreen extends StatelessWidget {
                       if (ok == true) await ds.removeAll();
                     },
             ),
-          ]);
-        },
-      ),
+          ]),
+        ]);
+      },
     );
   }
 }

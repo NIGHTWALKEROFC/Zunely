@@ -18,7 +18,6 @@ class DownloadsScreen extends StatelessWidget {
         builder: (_, __) {
           final ds = DownloadService.i;
           final list = ds.tracks;
-          final active = ds.progress.keys.toList();
           return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -27,8 +26,8 @@ class DownloadsScreen extends StatelessWidget {
                   child: Text('${list.length} songs, ${(ds.totalBytes / 1048576).toStringAsFixed(0)} MB',
                       style: TextStyle(color: cs.onSurfaceVariant)),
                 ),
-                if (ds.busy)
-                  OutlinedButton(onPressed: ds.stopAll, child: const Text('Stop all'))
+                if (ds.queued > 0 || ds.progress.keys.any(ds.isBusy))
+                  OutlinedButton(onPressed: ds.stopAll, child: const Text('Cancel downloads'))
                 else if (list.isNotEmpty) ...[
                   OutlinedButton.icon(
                     onPressed: () => PlayerService.i.play([...list]..shuffle(), 0),
@@ -44,23 +43,15 @@ class DownloadsScreen extends StatelessWidget {
                 ],
               ]),
             ),
-            if (ds.busy)
+            if (ds.queued > 0 || ds.progress.keys.any(ds.isBusy))
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(ds.waiting ? 'Waiting for Wi-Fi' : 'Downloading ${ds.batchDone} of ${ds.batchTotal == 0 ? ds.queued + active.length : ds.batchTotal}',
-                      style: const TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                      value: ds.batchTotal > 0 && !ds.waiting ? ds.batchProgress : null, minHeight: 4, borderRadius: BorderRadius.circular(2)),
-                  if (ds.queued > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text('${ds.queued} in queue', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
-                    ),
-                ]),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Text(
+                  ds.waiting ? 'Paused until the connection or charger is ready. Progress is in your notifications.' : 'Downloading in the background. Progress is in your notifications.',
+                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
+                ),
               ),
-            if (list.isEmpty && !ds.busy)
+            if (list.isEmpty && ds.queued == 0)
               Padding(
                 padding: const EdgeInsets.all(40),
                 child: Text('Downloaded songs will appear here.',

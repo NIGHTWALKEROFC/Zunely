@@ -6,6 +6,8 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../core/config.dart';
 import '../models/playlist.dart';
+import 'collab_service.dart';
+import 'playlist_tools.dart';
 import '../models/track.dart';
 import 'local_data.dart';
 import 'cloud_backup.dart';
@@ -82,6 +84,7 @@ class UserService {
     likedIds.value = {};
     likedTracks.value = [];
     playlists.value = [];
+    CollabService.i.clear();
   }
 
   static Future<void> ensure() async {
@@ -98,6 +101,7 @@ class UserService {
       }
     }
     _listen();
+    CollabService.i.load();
     _verify();
   }
 
@@ -117,7 +121,8 @@ class UserService {
     try {
       final s = await doc.get().timeout(const Duration(seconds: 10));
       if (!s.exists) await _create();
-      await touch();
+      await CollabService.i.mergeIds(s.data()?['collabIds'] as List?);
+      await touch(force: true);
     } catch (_) {}
   }
 
@@ -144,7 +149,12 @@ class UserService {
     });
   }
 
-  static Future<void> touch() async {
+  static DateTime _lastTouch = DateTime.fromMillisecondsSinceEpoch(0);
+
+  static Future<void> touch({bool force = false}) async {
+    final now = DateTime.now();
+    if (!force && now.difference(_lastTouch) < const Duration(minutes: 10)) return;
+    _lastTouch = now;
     try {
       final p = await PackageInfo.fromPlatform();
       await doc.update({
@@ -192,6 +202,42 @@ class UserService {
 
   static Future<void> renamePlaylist(String id, String name) =>
       _playlists.doc(id).update({'name': name, 'updatedAt': FieldValue.serverTimestamp()});
+
+  static Future<void> setPinned(String id, bool pinned) =>
+      _playlists.doc(id).update({'pinned': pinned, 'updatedAt': FieldValue.serverTimestamp()});
+
+  static Future<void> setFolder(String id, String folder) =>
+      _playlists.doc(id).update({'folder': folder.trim(), 'updatedAt': FieldValue.serverTimestamp()});
+
+  static Future<int> removeDuplicates(String id) async {
+    final p = playlists.value.where((p) => p.id == id).firstOrNull;
+    if (p == null) return 0;
+    final drop = PlaylistTools.duplicateIndexes(p.tracks).toSet();
+    if (drop.isEmpty) return 0;
+    await _playlists.doc(id).update({
+      'tracks': [for (var i = 0; i < p.tracks.length; i++) if (!drop.contains(i)) p.tracks[i].toMap()],
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    return drop.length;
+  }
+
+  static Future<void> removeIndexes(String id, Set<int> drop) async {
+    final p = playlists.value.where((p) => p.id == id).firstOrNull;
+    if (p == null || drop.isEmpty) return;
+    await _playlists.doc(id).update({
+      'tracks': [for (var i = 0; i < p.tracks.length; i++) if (!drop.contains(i)) p.tracks[i].toMap()],
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  static Future<void> restorePlaylist(Playlist p) => _playlists.add({
+        'name': p.name,
+        'tracks': [for (final t in p.tracks.take(500)) t.toMap()],
+        if (p.pinned) 'pinned': true,
+        if (p.folder.isNotEmpty) 'folder': p.folder,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
 
   static Future<void> deletePlaylist(String id) => _playlists.doc(id).delete();
 

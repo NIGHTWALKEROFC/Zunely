@@ -76,5 +76,5 @@ Future<void> downloadMany(BuildContext context, List<Track> tracks) async {
     if (ok != true) return;
   }
   ds.enqueue(todo);
-  messenger.showSnackBar(SnackBar(content: Text('Downloading ${todo.length} ${todo.length == 1 ? 'song' : 'songs'}')));
+  messenger.showSnackBar(SnackBar(content: Text('Added ${todo.length} ${todo.length == 1 ? 'song' : 'songs'} to downloads')));
 }

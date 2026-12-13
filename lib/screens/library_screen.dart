@@ -4,11 +4,17 @@ import '../models/track.dart';
 import '../services/download_service.dart';
 import '../services/follow_service.dart';
 import '../services/player_service.dart';
-import '../services/shared_playlists.dart';
 import '../services/smart_playlists.dart';
 import '../services/user_service.dart';
+import '../widgets/artist_avatar.dart';
 import '../widgets/common.dart';
 import '../widgets/download_prompt.dart';
+import '../widgets/playlist_actions.dart';
+import '../models/collab.dart';
+import '../services/collab_service.dart';
+import '../services/playlist_stats.dart';
+import '../services/settings_service.dart';
+import 'collab_screen.dart';
 import '../widgets/track_actions.dart';
 import 'artist_screen.dart';
 import 'collection_screen.dart';
@@ -29,6 +35,53 @@ class _LibraryScreenState extends State<LibraryScreen> {
   static const _filters = ['All', 'Playlists', 'Artists', 'Downloaded'];
   int filter = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    PlaylistStats.load().then((_) {
+      if (mounted) setState(() {});
+    });
+    CollabService.i.refresh();
+  }
+
+  List<Playlist> _sorted(List<Playlist> l) {
+    final out = [...l];
+    switch (SettingsService.i.librarySort) {
+      case 1:
+        out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      case 2:
+        out.sort((a, b) => PlaylistStats.count(b.id).compareTo(PlaylistStats.count(a.id)));
+      default:
+        out.sort((a, b) => b.updatedMs.compareTo(a.updatedMs));
+    }
+    return out;
+  }
+
+  Widget _collabRow(Collab c) => _row(
+        leading: c.tracks.isEmpty
+            ? Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
+                child: const Icon(Icons.group_rounded),
+              )
+            : Stack(children: [
+                Cover(c.tracks.first.art, size: 56, radius: 8),
+                Positioned(
+                  right: 3,
+                  bottom: 3,
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, shape: BoxShape.circle),
+                    child: Icon(Icons.group_rounded, size: 11, color: Theme.of(context).colorScheme.onPrimary),
+                  ),
+                ),
+              ]),
+        title: c.name,
+        subtitle: 'Collaborative · ${c.tracks.length} songs · ${c.members.length} ${c.members.length == 1 ? 'member' : 'members'}',
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CollabScreen(id: c.id))),
+      );
+
   void _create() {
     showModalBottomSheet(
       context: context,
@@ -45,9 +98,25 @@ class _LibraryScreenState extends State<LibraryScreen> {
             },
           ),
           ListTile(
+            leading: const Icon(Icons.group_add_rounded),
+            title: const Text('Collaborative playlist', style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('Friends can add and remove songs'),
+            onTap: () async {
+              Navigator.pop(sheet);
+              final name = await askName(context);
+              if (name == null) return;
+              try {
+                final id = await CollabService.i.create(name, const []);
+                if (mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => CollabScreen(id: id)));
+              } catch (_) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not create it. Try again.')));
+              }
+            },
+          ),
+          ListTile(
             leading: const Icon(Icons.auto_awesome_rounded),
             title: const Text('Build for me', style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: const Text('Pick languages, genres and size'),
+            subtitle: const Text('Pick languages, artists and size'),
             onTap: () {
               Navigator.pop(sheet);
               Navigator.push(context, MaterialPageRoute(builder: (_) => const PlaylistBuilderScreen()));
@@ -65,7 +134,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ListTile(
             leading: const Icon(Icons.download_for_offline_outlined),
             title: const Text('Import', style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: const Text('Playlists from other apps, or a shared code'),
+            subtitle: const Text('Paste a link from any music app'),
             onTap: () {
               Navigator.pop(sheet);
               Navigator.push(context, MaterialPageRoute(builder: (_) => const ImportScreen()));
@@ -77,18 +146,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _delete(Playlist p) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text('Delete ${p.name}?'),
-        content: const Text('This playlist will be removed from your library.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Delete')),
-        ],
-      ),
-    );
-    if (ok == true) await UserService.deletePlaylist(p.id);
+    final messenger = ScaffoldMessenger.of(context);
+    await UserService.deletePlaylist(p.id);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(SnackBar(
+      content: Text('Deleted ${p.name}'),
+      duration: const Duration(seconds: 6),
+      action: SnackBarAction(label: 'Undo', onPressed: () => UserService.restorePlaylist(p)),
+    ));
   }
 
   Future<void> _rename(Playlist p) async {
@@ -140,7 +205,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             )
           : Cover(p.tracks.first.art, size: 56, radius: 8),
       title: p.name,
-      subtitle: '${smart ? 'Smart playlist' : 'Playlist'} · ${p.tracks.length} songs',
+      subtitle: '${p.pinned ? 'Pinned · ' : ''}${smart ? 'Smart playlist' : 'Playlist'} · ${p.tracks.length} songs',
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlaylistScreen(id: p.id))),
       trailing: PopupMenuButton<String>(
         icon: const Icon(Icons.more_vert_rounded),
@@ -151,19 +216,28 @@ class _LibraryScreenState extends State<LibraryScreen> {
             case 'rename':
               _rename(p);
             case 'share':
-              SharedPlaylists.share(context, p);
+              showExportSheet(context, p);
+            case 'pin':
+              UserService.setPinned(p.id, !p.pinned);
+            case 'folder':
+              showFolderSheet(context, p);
+            case 'dupes':
+              removeDuplicatesFlow(context, p);
             case 'download':
               downloadMany(context, p.tracks);
             default:
               _delete(p);
           }
         },
-        itemBuilder: (_) => const [
-          PopupMenuItem(value: 'play', child: Text('Play')),
-          PopupMenuItem(value: 'rename', child: Text('Rename')),
-          PopupMenuItem(value: 'share', child: Text('Share')),
-          PopupMenuItem(value: 'download', child: Text('Download')),
-          PopupMenuItem(value: 'delete', child: Text('Delete')),
+        itemBuilder: (_) => [
+          const PopupMenuItem(value: 'play', child: Text('Play')),
+          PopupMenuItem(value: 'pin', child: Text(p.pinned ? 'Unpin' : 'Pin to top')),
+          const PopupMenuItem(value: 'folder', child: Text('Move to folder')),
+          const PopupMenuItem(value: 'rename', child: Text('Rename')),
+          const PopupMenuItem(value: 'share', child: Text('Share or export')),
+          const PopupMenuItem(value: 'dupes', child: Text('Merge repeated songs')),
+          const PopupMenuItem(value: 'download', child: Text('Download')),
+          const PopupMenuItem(value: 'delete', child: Text('Delete')),
         ],
       ),
     );
@@ -181,6 +255,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           SmartPlaylists.specs,
           FollowService.i,
           DownloadService.i,
+          CollabService.i,
         ]),
         builder: (_, __) {
           final lists = UserService.playlists.value;
@@ -224,18 +299,51 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 subtitle: '${offline.length} songs',
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DownloadsScreen())),
               ));
-              for (final p in lists) {
+              final pinnedLists = _sorted(lists.where((p) => p.pinned).toList());
+              final folders = <String, List<Playlist>>{};
+              final loose = <Playlist>[];
+              for (final p in _sorted(lists.where((p) => !p.pinned).toList())) {
+                if (p.folder.isEmpty) {
+                  loose.add(p);
+                } else {
+                  folders.putIfAbsent(p.folder, () => []).add(p);
+                }
+              }
+              for (final p in pinnedLists) {
                 children.add(_playlistRow(p));
+              }
+              for (final f in (folders.keys.toList()..sort())) {
+                children.add(Theme(
+                  data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    tilePadding: const EdgeInsets.fromLTRB(16, 2, 12, 2),
+                    leading: Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
+                      child: const Icon(Icons.folder_rounded),
+                    ),
+                    title: Text(f, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                    subtitle: Text('Folder · ${folders[f]!.length} playlists', style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                    children: [for (final p in folders[f]!) _playlistRow(p)],
+                  ),
+                ));
+              }
+              for (final p in loose) {
+                children.add(_playlistRow(p));
+              }
+              for (final c in CollabService.i.list) {
+                children.add(_collabRow(c));
               }
             }
             if (filter == 0 || filter == 2) {
               for (final a in artists) {
                 children.add(_row(
-                  leading: Cover(a.picture, size: 56, radius: 28),
+                  leading: ArtistAvatar(name: a.name, url: a.picture, size: 56),
                   title: a.name,
                   subtitle: 'Artist',
                   onTap: () => Navigator.push(
-                      context, MaterialPageRoute(builder: (_) => ArtistScreen(name: a.name, picture: a.picture, id: a.id))),
+                      context, artistRoute(a.name, a.picture, id: a.id)),
                 ));
               }
               if (filter == 2 && artists.isEmpty) {
@@ -251,6 +359,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
               padding: const EdgeInsets.fromLTRB(16, 10, 4, 6),
               child: Row(children: [
                 const Expanded(child: Text('Your Library', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.6))),
+                PopupMenuButton<int>(
+                  tooltip: 'Sort playlists',
+                  icon: const Icon(Icons.sort_rounded),
+                  initialValue: SettingsService.i.librarySort,
+                  onSelected: (v) async {
+                    await SettingsService.i.setLibrarySort(v);
+                    if (mounted) setState(() {});
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 0, child: Text('Recent')),
+                    PopupMenuItem(value: 1, child: Text('A to Z')),
+                    PopupMenuItem(value: 2, child: Text('Most played')),
+                  ],
+                ),
                 IconButton(
                   onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HistoryScreen())),
                   icon: const Icon(Icons.history_rounded),

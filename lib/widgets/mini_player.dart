@@ -1,8 +1,11 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import '../screens/player_screen.dart';
 import '../services/player_service.dart';
+import '../theme/app_theme.dart';
 import 'common.dart';
+import 'keycap.dart';
 
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
@@ -10,90 +13,103 @@ class MiniPlayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final sonic = Sonic.of(context);
     final ps = PlayerService.i;
     return ListenableBuilder(
       listenable: ps,
       builder: (_, __) {
         final t = ps.current;
         if (t == null) return const SizedBox.shrink();
-        return FutureBuilder<Color?>(
-          future: tintOf(t.art),
-          builder: (_, tint) {
-            final base = Color.alphaBlend((tint.data ?? cs.primary).withOpacity(0.28), cs.surface);
-            return GestureDetector(
-              onTap: () => Navigator.push(
-                  context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => const PlayerScreen())),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 400),
-                margin: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-                decoration: BoxDecoration(
-                  color: base,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 16, offset: Offset(0, 6))],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 8, 2, 6),
-                      child: Row(children: [
-                        Cover(t.art, size: 44, radius: 10),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(t.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                            Text(t.artist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12, color: cs.onSurface.withOpacity(0.7))),
-                          ]),
-                        ),
-                        LikeButton(t),
-                        StreamBuilder<PlayerState>(
-                          stream: ps.player.playerStateStream,
-                          builder: (_, s) {
-                            final st = s.data;
-                            final loading = st?.processingState == ProcessingState.loading ||
-                                st?.processingState == ProcessingState.buffering;
-                            if (loading) {
-                              return const SizedBox(
-                                  width: 48,
-                                  height: 48,
-                                  child: Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator(strokeWidth: 2)));
-                            }
-                            return IconButton(
-                              onPressed: ps.toggle,
-                              icon: Icon(st?.playing == true ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 32),
-                            );
-                          },
-                        ),
-                        IconButton(
-                          onPressed: () => ps.player.hasNext ? ps.player.seekToNext() : null,
-                          icon: const Icon(Icons.skip_next_rounded, size: 28),
-                        ),
-                      ]),
-                    ),
-                    StreamBuilder<Duration>(
-                      stream: ps.player.positionStream,
-                      builder: (_, s) {
-                        final d = ps.player.duration?.inMilliseconds ?? 0;
-                        final p = s.data?.inMilliseconds ?? 0;
-                        return LinearProgressIndicator(
-                          value: d > 0 ? (p / d).clamp(0.0, 1.0) : 0,
-                          minHeight: 3,
-                          color: cs.primary,
-                          backgroundColor: cs.onSurface.withOpacity(0.12),
-                        );
-                      },
-                    ),
-                  ]),
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+          child: Pressable(
+            scale: 0.99,
+            onTap: () => Navigator.push(
+              context,
+              PageRouteBuilder(
+                fullscreenDialog: true,
+                transitionDuration: const Duration(milliseconds: 380),
+                reverseTransitionDuration: const Duration(milliseconds: 260),
+                pageBuilder: (_, __, ___) => const PlayerScreen(),
+                transitionsBuilder: (_, a, __, child) => SlideTransition(
+                  position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: easeOutCurve)),
+                  child: child,
                 ),
               ),
-            );
-          },
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), boxShadow: sonic.deck),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(22),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: sonic.dock,
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: cs.outlineVariant),
+                    ),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 10, 4, 0),
+                        child: Row(children: [
+                          Cover(t.art, size: 46, radius: 12),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(t.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, letterSpacing: -0.3)),
+                              Text(t.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                            ]),
+                          ),
+                          LikeButton(t),
+                          StreamBuilder<PlayerState>(
+                            stream: ps.player.playerStateStream,
+                            builder: (_, s) {
+                              final st = s.data;
+                              final loading = st?.processingState == ProcessingState.loading ||
+                                  st?.processingState == ProcessingState.buffering;
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                child: Keycap(
+                                  accent: true,
+                                  width: 44,
+                                  height: 44,
+                                  radius: 14,
+                                  onTap: ps.toggle,
+                                  child: loading
+                                      ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: cs.onPrimary))
+                                      : Icon(st?.playing == true ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 26),
+                                ),
+                              );
+                            },
+                          ),
+                          IconButton(
+                            onPressed: () => ps.player.hasNext ? ps.player.seekToNext() : null,
+                            icon: const Icon(Icons.skip_next_rounded, size: 28),
+                          ),
+                        ]),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+                        child: Scrubber(
+                          compact: true,
+                          position: ps.player.positionStream,
+                          duration: () => ps.player.duration,
+                          onSeek: ps.player.seek,
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
         );
       },
     );

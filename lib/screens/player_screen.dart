@@ -7,7 +7,11 @@ import '../services/player_service.dart';
 import '../services/settings_service.dart';
 import '../services/share_service.dart';
 import '../widgets/common.dart';
-import '../widgets/lyrics_sheet.dart';
+import '../widgets/keycap.dart';
+import 'car_screen.dart';
+import 'lyrics_screen.dart';
+import '../widgets/vinyl.dart';
+import '../theme/app_theme.dart';
 import '../widgets/player_sheets.dart';
 import '../widgets/track_actions.dart';
 import 'artist_screen.dart';
@@ -19,8 +23,6 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
-  double? _drag;
-
   Widget _download(Track t, ColorScheme cs) {
     return ListenableBuilder(
       listenable: DownloadService.i,
@@ -35,20 +37,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
           );
         }
         if (ds.isBusy(t.id)) {
-          return SizedBox(
-            width: 48,
-            height: 48,
-            child: Padding(
-              padding: const EdgeInsets.all(13),
-              child: CircularProgressIndicator(strokeWidth: 2.4, value: (ds.progress[t.id] ?? 0) > 0 ? ds.progress[t.id] : null),
-            ),
+          return IconButton(
+            iconSize: 26,
+            onPressed: null,
+            icon: Icon(Icons.downloading_rounded, color: cs.onSurfaceVariant),
           );
         }
         return IconButton(
           iconSize: 26,
           onPressed: () {
             ds.enqueue([t]);
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Downloading ${t.title}')));
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Added ${t.title} to downloads')));
           },
           icon: Icon(Icons.download_rounded, color: cs.onSurfaceVariant),
         );
@@ -98,6 +97,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               const Text('Zunely', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
             ]),
             actions: [
+              IconButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CarScreen())), icon: const Icon(Icons.directions_car_rounded)),
               IconButton(onPressed: () => ShareService.shareSong(t), icon: const Icon(Icons.ios_share_rounded)),
               IconButton(onPressed: () => showTrackActions(context, t), icon: const Icon(Icons.more_vert_rounded)),
             ],
@@ -109,22 +109,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
             child: SafeArea(
               child: LayoutBuilder(
                 builder: (_, box) {
-                  final cover = max(180.0, min(size.width - 52, box.maxHeight - kToolbarHeight - 400));
+                  final cover = max(190.0, min(size.width - 70, box.maxHeight - kToolbarHeight - 430));
                   return SingleChildScrollView(
                     padding: const EdgeInsets.symmetric(horizontal: 26),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(minHeight: box.maxHeight),
                       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                         SizedBox(height: kToolbarHeight * 0.6),
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 350),
-                          child: Container(
-                            key: ValueKey(t.id),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(20),
-                              boxShadow: const [BoxShadow(color: Color(0x73000000), blurRadius: 36, offset: Offset(0, 18))],
+                        StreamBuilder<PlayerState>(
+                          stream: player.playerStateStream,
+                          builder: (_, st) => AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 350),
+                            child: Vinyl(
+                              key: ValueKey(t.id),
+                              art: t.art,
+                              size: cover,
+                              spinning: st.data?.playing == true && st.data?.processingState == ProcessingState.ready,
                             ),
-                            child: Cover(t.art, size: cover, radius: 20),
                           ),
                         ),
                         const SizedBox(height: 26),
@@ -134,7 +135,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               Text(t.title,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+                                  style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w800, letterSpacing: -0.7)),
                               const SizedBox(height: 4),
                               GestureDetector(
                                 onTap: () => Navigator.push(
@@ -156,43 +157,50 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           LikeButton(t, size: 26),
                         ]),
                         const SizedBox(height: 6),
-                        StreamBuilder<Duration>(
-                          stream: player.positionStream,
-                          builder: (_, s) {
-                            final dur = (player.duration ?? Duration.zero).inMilliseconds.toDouble();
-                            final pos = (s.data ?? Duration.zero).inMilliseconds.toDouble();
-                            final value = (_drag ?? pos).clamp(0.0, dur > 0 ? dur : 1.0);
-                            return Column(children: [
-                              SliderTheme(
-                                data: SliderTheme.of(context).copyWith(
-                                  trackHeight: 4,
-                                  activeTrackColor: cs.primary,
-                                  inactiveTrackColor: cs.onSurface.withOpacity(0.18),
-                                  thumbColor: cs.primary,
-                                  overlayShape: SliderComponentShape.noOverlay,
-                                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                                ),
-                                child: Slider(
-                                  value: value,
-                                  max: dur > 0 ? dur : 1.0,
-                                  onChanged: (v) => setState(() => _drag = v),
-                                  onChangeEnd: (v) {
-                                    player.seek(Duration(milliseconds: v.round()));
-                                    setState(() => _drag = null);
-                                  },
-                                ),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 14),
-                                child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                                  Text(fmt((value / 1000).round()), style: mono(context)),
-                                  Text(fmt((dur / 1000).round()), style: mono(context)),
-                                ]),
-                              ),
-                            ]);
-                          },
+                        Scrubber(
+                          position: player.positionStream,
+                          duration: () => player.duration,
+                          onSeek: player.seek,
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 6),
+                        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Keycap(
+                            width: 64,
+                            height: 40,
+                            radius: 14,
+                            onTap: () {
+                              final p = player.position - const Duration(seconds: 15);
+                              player.seek(p < Duration.zero ? Duration.zero : p);
+                            },
+                            child: Text('-15', style: monoStyle(size: 14, weight: FontWeight.w700, color: cs.onSurface)),
+                          ),
+                          const SizedBox(width: 14),
+                          Keycap(
+                            width: 74,
+                            height: 40,
+                            radius: 14,
+                            onTap: () async {
+                              const steps = [1.0, 1.25, 1.5, 2.0, 0.75];
+                              final at = steps.indexOf(SettingsService.i.speed);
+                              await SettingsService.i.setSpeed(steps[(at + 1) % steps.length]);
+                              await PlayerService.i.applySettings();
+                            },
+                            child: Text('${SettingsService.i.speed}x', style: monoStyle(size: 14, weight: FontWeight.w700, color: speed == 1.0 ? cs.onSurface : cs.primary)),
+                          ),
+                          const SizedBox(width: 14),
+                          Keycap(
+                            width: 64,
+                            height: 40,
+                            radius: 14,
+                            onTap: () {
+                              final end = player.duration ?? Duration.zero;
+                              final p = player.position + const Duration(seconds: 15);
+                              player.seek(end > Duration.zero && p > end ? end : p);
+                            },
+                            child: Text('+15', style: monoStyle(size: 14, weight: FontWeight.w700, color: cs.onSurface)),
+                          ),
+                        ]),
+                        const SizedBox(height: 10),
                         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                           StreamBuilder<bool>(
                             stream: player.shuffleModeEnabledStream,
@@ -201,37 +209,38 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               icon: Icon(Icons.shuffle_rounded, color: (s.data ?? false) ? cs.primary : cs.onSurfaceVariant),
                             ),
                           ),
-                          IconButton(
-                              iconSize: 40,
-                              onPressed: () => player.hasPrevious ? player.seekToPrevious() : player.seek(Duration.zero),
-                              icon: const Icon(Icons.skip_previous_rounded)),
+                          Keycap(
+                            width: 56,
+                            height: 56,
+                            radius: 18,
+                            onTap: () => player.hasPrevious ? player.seekToPrevious() : player.seek(Duration.zero),
+                            child: const Icon(Icons.skip_previous_rounded, size: 30),
+                          ),
                           StreamBuilder<PlayerState>(
                             stream: player.playerStateStream,
                             builder: (_, s) {
                               final st = s.data;
                               final loading =
                                   st?.processingState == ProcessingState.loading || st?.processingState == ProcessingState.buffering;
-                              return Container(
-                                width: 68,
-                                height: 68,
-                                decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle),
+                              return Keycap(
+                                accent: true,
+                                width: 76,
+                                height: 76,
+                                radius: 24,
+                                onTap: ps.toggle,
                                 child: loading
-                                    ? Padding(
-                                        padding: const EdgeInsets.all(21),
-                                        child: CircularProgressIndicator(strokeWidth: 2.8, color: cs.onPrimary))
-                                    : IconButton(
-                                        onPressed: ps.toggle,
-                                        iconSize: 38,
-                                        color: cs.onPrimary,
-                                        icon: Icon(st?.playing == true ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                                      ),
+                                    ? SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.8, color: cs.onPrimary))
+                                    : Icon(st?.playing == true ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 42),
                               );
                             },
                           ),
-                          IconButton(
-                              iconSize: 40,
-                              onPressed: () => player.hasNext ? player.seekToNext() : null,
-                              icon: const Icon(Icons.skip_next_rounded)),
+                          Keycap(
+                            width: 56,
+                            height: 56,
+                            radius: 18,
+                            onTap: () => player.hasNext ? player.seekToNext() : null,
+                            child: const Icon(Icons.skip_next_rounded, size: 30),
+                          ),
                           StreamBuilder<LoopMode>(
                             stream: player.loopModeStream,
                             builder: (_, s) {
@@ -248,8 +257,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         const SizedBox(height: 10),
                         Row(children: [
                           _tool(Icons.speed_rounded, speed == 1.0 ? 'Speed' : '${speed}x', speed != 1.0, () => showSpeedSheet(context)),
-                          _tool(Icons.bedtime_outlined, sleeping ? 'Timer on' : 'Sleep', sleeping, () => showSleepSheet(context)),
-                          _tool(Icons.lyrics_outlined, 'Lyrics', false, () => showLyricsSheet(context, t)),
+                          ValueListenableBuilder<Duration?>(
+                            valueListenable: ps.sleepLeft,
+                            builder: (_, left, __) {
+                              final text = left != null
+                                  ? '${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')}'
+                                  : (ps.sleepAfterSong ? 'After song' : 'Sleep');
+                              return _tool(Icons.bedtime_outlined, text, sleeping, () => showSleepSheet(context));
+                            },
+                          ),
+                          _tool(Icons.lyrics_outlined, 'Lyrics', false, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LyricsScreen()))),
                           _tool(Icons.queue_music_rounded, 'Queue', false, () => showQueueSheet(context)),
                         ]),
                         const SizedBox(height: 24),

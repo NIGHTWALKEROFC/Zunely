@@ -300,6 +300,17 @@ class SaavnApi {
     return _collections(j['results'], forceKind: 'playlist');
   }
 
+  static Future<SaavnDetail?> byToken(String token, String type) async {
+    final j = await _call('webapi.get', {'token': token, 'type': type, 'p': '1', 'n': '200'});
+    if (j is! Map) return null;
+    return SaavnDetail(
+      title: _clean(j['title'] ?? j['name'] ?? j['listname']),
+      subtitle: '',
+      art: _image(j['image']),
+      tracks: _tracks(j['list'] ?? j['songs']),
+    );
+  }
+
   static Future<List<ArtistPick>> searchArtists(String q) async {
     final j = await _call('search.getArtistResults', {'q': q, 'p': '1', 'n': '15'});
     if (j is! Map || j['results'] is! List) return [];

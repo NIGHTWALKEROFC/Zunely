@@ -1,8 +1,10 @@
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const accents = <String, Color>{
-  'Ember': Color(0xFFFF6B35),
+  'Ember': Color(0xFFFF4D1C),
   'Mint': Color(0xFF1FD6A4),
   'Violet': Color(0xFF8B5CF6),
   'Rose': Color(0xFFF43F5E),
@@ -10,17 +12,93 @@ const accents = <String, Color>{
   'Gold': Color(0xFFF5B301),
 };
 
+class Sonic extends ThemeExtension<Sonic> {
+  final Color hover;
+  final Color dock;
+  final Color like;
+  final Color eq;
+  final Color keycapEdge;
+  final List<BoxShadow> deck;
+  final List<BoxShadow> keycapRest;
+  final List<BoxShadow> keycapPress;
+
+  const Sonic({
+    required this.hover,
+    required this.dock,
+    required this.like,
+    required this.eq,
+    required this.keycapEdge,
+    required this.deck,
+    required this.keycapRest,
+    required this.keycapPress,
+  });
+
+  static Sonic of(BuildContext c) => Theme.of(c).extension<Sonic>()!;
+
+  static const light = Sonic(
+    hover: Color(0xFFECEAE3),
+    dock: Color(0xD9FFFFFF),
+    like: Color(0xFFFF2E63),
+    eq: Color(0xFF10B981),
+    keycapEdge: Color(0xFFD3D0C8),
+    deck: [
+      BoxShadow(color: Color(0x14141413), blurRadius: 32, offset: Offset(0, 12)),
+      BoxShadow(color: Color(0x0A141413), blurRadius: 6, offset: Offset(0, 2)),
+    ],
+    keycapRest: [
+      BoxShadow(color: Color(0xFFD3D0C8), offset: Offset(0, 3)),
+      BoxShadow(color: Color(0x14000000), blurRadius: 12, offset: Offset(0, 5)),
+    ],
+    keycapPress: [
+      BoxShadow(color: Color(0xFFD3D0C8), offset: Offset(0, 0)),
+      BoxShadow(color: Color(0x1F000000), blurRadius: 2, offset: Offset(0, 1)),
+    ],
+  );
+
+  static const dark = Sonic(
+    hover: Color(0xFF202025),
+    dock: Color(0xD9161619),
+    like: Color(0xFFFF3366),
+    eq: Color(0xFF34D399),
+    keycapEdge: Color(0xFF050506),
+    deck: [
+      BoxShadow(color: Color(0x8C000000), blurRadius: 40, offset: Offset(0, 16)),
+    ],
+    keycapRest: [
+      BoxShadow(color: Color(0xFF050506), offset: Offset(0, 3)),
+      BoxShadow(color: Color(0x80000000), blurRadius: 16, offset: Offset(0, 6)),
+    ],
+    keycapPress: [
+      BoxShadow(color: Color(0xFF050506), offset: Offset(0, 0)),
+      BoxShadow(color: Color(0x99000000), blurRadius: 3, offset: Offset(0, 1)),
+    ],
+  );
+
+  @override
+  Sonic copyWith() => this;
+
+  @override
+  Sonic lerp(ThemeExtension<Sonic>? other, double t) => t < 0.5 ? this : (other as Sonic? ?? this);
+}
+
+TextStyle monoStyle({double size = 12, Color? color, FontWeight weight = FontWeight.w500}) =>
+    GoogleFonts.jetBrainsMono(
+      fontSize: size,
+      color: color,
+      fontWeight: weight,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
 ThemeData buildTheme(bool dark, Color primary) {
-  final bg = dark ? const Color(0xFF09090B) : const Color(0xFFF2F2F6);
-  final fg = dark ? const Color(0xFFF5F5F7) : const Color(0xFF111114);
-  final card = dark ? const Color(0xFF141417) : const Color(0xFFFFFFFF);
-  final secondary = dark ? const Color(0xFF1C1C21) : const Color(0xFFE6E6EC);
-  final muted = dark ? const Color(0xFF9A9AA6) : const Color(0xFF5E5E69);
-  final accent = dark ? const Color(0xFF26262D) : const Color(0xFFD9D9E2);
-  final border = dark ? const Color(0x14FFFFFF) : const Color(0x1A000000);
-  final borderStrong = dark ? const Color(0x29FFFFFF) : const Color(0x33000000);
-  final bar = dark ? const Color(0xFF0D0D10) : const Color(0xFFF2F2F6);
-  final onPrimary = primary.computeLuminance() > 0.45 ? const Color(0xFF111114) : const Color(0xFFFFFFFF);
+  final bg = dark ? const Color(0xFF0D0D0F) : const Color(0xFFF5F4F0);
+  final fg = dark ? const Color(0xFFF5F5F2) : const Color(0xFF141413);
+  final card = dark ? const Color(0xFF161619) : const Color(0xFFFFFFFF);
+  final secondary = dark ? const Color(0xFF1E1E22) : const Color(0xFFEBE9E2);
+  final muted = dark ? const Color(0xFF9D9D96) : const Color(0xFF5E5D59);
+  final accent = dark ? const Color(0xFF2A2A30) : const Color(0xFFDDDAD1);
+  final border = dark ? const Color(0x14FFFFFF) : const Color(0x17141413);
+  final borderStrong = dark ? const Color(0x29FFFFFF) : const Color(0x33141413);
+  final onPrimary = primary.computeLuminance() > 0.45 ? const Color(0xFF141413) : const Color(0xFFFFFFFF);
 
   final scheme = ColorScheme(
     brightness: dark ? Brightness.dark : Brightness.light,
@@ -40,7 +118,13 @@ ThemeData buildTheme(bool dark, Color primary) {
   );
 
   final base = ThemeData(brightness: scheme.brightness);
-  final text = base.textTheme.apply(bodyColor: fg, displayColor: fg);
+  final jakarta = GoogleFonts.plusJakartaSansTextTheme(base.textTheme).apply(bodyColor: fg, displayColor: fg);
+  final text = jakarta.copyWith(
+    headlineLarge: jakarta.headlineLarge?.copyWith(letterSpacing: -0.9, fontWeight: FontWeight.w800),
+    headlineMedium: jakarta.headlineMedium?.copyWith(letterSpacing: -0.9, fontWeight: FontWeight.w800),
+    titleLarge: jakarta.titleLarge?.copyWith(letterSpacing: -0.6, fontWeight: FontWeight.w800),
+    titleMedium: jakarta.titleMedium?.copyWith(letterSpacing: -0.3, fontWeight: FontWeight.w700),
+  );
   final radius = BorderRadius.circular(14);
 
   return ThemeData(
@@ -48,24 +132,26 @@ ThemeData buildTheme(bool dark, Color primary) {
     colorScheme: scheme,
     scaffoldBackgroundColor: bg,
     textTheme: text,
+    extensions: [dark ? Sonic.dark : Sonic.light],
     dividerColor: border,
-    splashFactory: InkRipple.splashFactory,
+    splashFactory: NoSplash.splashFactory,
+    highlightColor: Colors.transparent,
     appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
       foregroundColor: fg,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleTextStyle: TextStyle(color: fg, fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4),
+      titleTextStyle: GoogleFonts.plusJakartaSans(color: fg, fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.6),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: bar,
+      backgroundColor: dark ? const Color(0xFF111114) : const Color(0xFFFBFAF7),
       indicatorColor: primary.withOpacity(0.16),
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      height: 64,
+      height: 66,
       labelTextStyle: WidgetStateProperty.resolveWith(
-        (s) => TextStyle(
+        (s) => GoogleFonts.plusJakartaSans(
           fontSize: 11,
           fontWeight: FontWeight.w700,
           color: s.contains(WidgetState.selected) ? fg : muted,
@@ -79,34 +165,37 @@ ThemeData buildTheme(bool dark, Color primary) {
       style: FilledButton.styleFrom(
         backgroundColor: primary,
         foregroundColor: onPrimary,
-        shape: const StadiumBorder(),
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-        textStyle: const TextStyle(fontWeight: FontWeight.w800),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
+        textStyle: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w800),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: fg,
         side: BorderSide(color: borderStrong),
-        shape: const StadiumBorder(),
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
+        textStyle: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(foregroundColor: primary, textStyle: const TextStyle(fontWeight: FontWeight.w700)),
+      style: TextButton.styleFrom(
+        foregroundColor: primary,
+        textStyle: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+      ),
     ),
     chipTheme: ChipThemeData(
       backgroundColor: secondary,
       selectedColor: primary,
       side: BorderSide.none,
-      shape: const StadiumBorder(),
-      labelStyle: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 13),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      labelStyle: GoogleFonts.plusJakartaSans(color: fg, fontWeight: FontWeight.w600, fontSize: 13),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: secondary,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       border: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide.none),
       enabledBorder: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide.none),
       focusedBorder: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: primary, width: 1.4)),
@@ -115,12 +204,12 @@ ThemeData buildTheme(bool dark, Color primary) {
     dialogTheme: DialogThemeData(
       backgroundColor: card,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: card,
       surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
     ),
     sliderTheme: SliderThemeData(
       activeTrackColor: primary,
@@ -133,8 +222,8 @@ ThemeData buildTheme(bool dark, Color primary) {
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor: dark ? const Color(0xFF2A2A31) : const Color(0xFF1C1C21),
-      contentTextStyle: const TextStyle(color: Color(0xFFF5F5F7), fontWeight: FontWeight.w600),
+      backgroundColor: dark ? const Color(0xFF2A2A31) : const Color(0xFF141413),
+      contentTextStyle: GoogleFonts.plusJakartaSans(color: const Color(0xFFF5F5F2), fontWeight: FontWeight.w600),
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),

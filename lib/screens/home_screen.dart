@@ -14,7 +14,9 @@ import '../services/settings_service.dart';
 import '../services/taste_service.dart';
 import '../services/update_service.dart';
 import '../services/user_service.dart';
+import '../widgets/artist_avatar.dart';
 import '../widgets/common.dart';
+import '../widgets/keycap.dart';
 import '../widgets/featured_carousel.dart';
 import '../widgets/mix_cards.dart';
 import '../widgets/quick_grid.dart';
@@ -213,7 +215,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.only(bottom: 24),
-          children: [
+          children: _stagger([
             _header(cs, name, photo),
             SizedBox(
               height: 42,
@@ -388,11 +390,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 suffix: 'mix',
               ),
             if (_show('Trending')) const _HomeArtists(),
-          ],
+          ]),
         ),
       ),
     );
   }
+
+  List<Widget> _stagger(List<Widget> items) => [
+        for (var i = 0; i < items.length; i++) EnterStagger(index: i, child: items[i]),
+      ];
 }
 
 class _ArtistRow extends StatelessWidget {
@@ -414,16 +420,16 @@ class _ArtistRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             itemCount: items.length,
             separatorBuilder: (_, __) => const SizedBox(width: 14),
-            itemBuilder: (_, i) => GestureDetector(
+            itemBuilder: (_, i) => Pressable(
+              scale: 0.95,
               onTap: () => Navigator.push(
                 context,
-                MaterialPageRoute(
-                    builder: (_) => ArtistScreen(name: items[i].name, picture: items[i].picture, id: items[i].id)),
+                artistRoute(items[i].name, items[i].picture, id: items[i].id),
               ),
               child: SizedBox(
                 width: 96,
                 child: Column(children: [
-                  Cover(items[i].picture, size: 96, radius: 48),
+                  ArtistAvatar(name: items[i].name, url: items[i].picture, size: 96),
                   const SizedBox(height: 9),
                   Text(items[i].name,
                       maxLines: 1,

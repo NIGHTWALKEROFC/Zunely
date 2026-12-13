@@ -5,6 +5,7 @@ import '../screens/artist_screen.dart';
 import '../screens/name_screen.dart';
 import '../services/music_api.dart';
 import '../services/player_service.dart';
+import '../services/collab_service.dart';
 import '../services/download_service.dart';
 import '../services/user_service.dart';
 import '../services/ranking.dart';
@@ -64,6 +65,22 @@ void showAddToPlaylist(BuildContext context, Track track) {
                     messenger.showSnackBar(SnackBar(content: Text('Added to ${p.name}')));
                   },
                 ),
+              for (final c in CollabService.i.list)
+                ListTile(
+                  leading: const Icon(Icons.group_rounded),
+                  title: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text('Collaborative · ${c.tracks.length} songs'),
+                  trailing: c.tracks.any((t) => t.id == track.id) ? const Icon(Icons.check) : null,
+                  onTap: () async {
+                    Navigator.pop(sheet);
+                    try {
+                      final n = await CollabService.i.addTracks(c.id, [track]);
+                      messenger.showSnackBar(SnackBar(content: Text(n == 0 ? 'Already in ${c.name}' : 'Added to ${c.name}')));
+                    } catch (_) {
+                      messenger.showSnackBar(const SnackBar(content: Text('Could not add it. Try again.')));
+                    }
+                  },
+                ),
             ],
           ),
         ),
@@ -81,7 +98,7 @@ Future<void> toggleDownload(BuildContext context, Track track) async {
     return;
   }
   ds.enqueue([track]);
-  messenger.showSnackBar(SnackBar(content: Text('Downloading ${track.title}')));
+  messenger.showSnackBar(SnackBar(content: Text('Added ${track.title} to downloads')));
 }
 
 Future<void> startRadio(BuildContext context, Track t) async {
@@ -227,6 +244,21 @@ Future<void> showAddManyToPlaylist(BuildContext context, List<Track> tracks, {St
                   final n = await UserService.addTracksToPlaylist(p.id, tracks);
                   if (sheet.mounted) Navigator.pop(sheet);
                   messenger.showSnackBar(SnackBar(content: Text('Added $n songs to ${p.name}')));
+                },
+              ),
+            for (final c in CollabService.i.list)
+              ListTile(
+                leading: const Icon(Icons.group_rounded),
+                title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text('Collaborative · ${c.tracks.length} songs'),
+                onTap: () async {
+                  try {
+                    final n = await CollabService.i.addTracks(c.id, tracks);
+                    if (sheet.mounted) Navigator.pop(sheet);
+                    messenger.showSnackBar(SnackBar(content: Text('Added $n songs to ${c.name}')));
+                  } catch (_) {
+                    messenger.showSnackBar(const SnackBar(content: Text('Could not add them. Try again.')));
+                  }
                 },
               ),
           ]),

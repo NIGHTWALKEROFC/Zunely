@@ -9,6 +9,7 @@ import '../services/ranking.dart';
 import '../services/settings_service.dart';
 import '../services/suggest_service.dart';
 import '../services/user_service.dart';
+import '../widgets/artist_avatar.dart';
 import '../widgets/common.dart';
 import '../widgets/mix_cards.dart';
 import 'artist_screen.dart';
@@ -204,13 +205,12 @@ class _SearchScreenState extends State<SearchScreen> {
           itemBuilder: (_, i) => GestureDetector(
             onTap: () => Navigator.push(
               context,
-              MaterialPageRoute(
-                  builder: (_) => ArtistScreen(name: list[i].name, picture: list[i].picture, id: list[i].id)),
+              artistRoute(list[i].name, list[i].picture, id: list[i].id),
             ),
             child: SizedBox(
               width: 96,
               child: Column(children: [
-                Cover(list[i].picture, size: 96, radius: 48),
+                ArtistAvatar(name: list[i].name, url: list[i].picture, size: 96),
                 const SizedBox(height: 9),
                 Text(list[i].name,
                     maxLines: 1,
@@ -322,7 +322,7 @@ class _SearchScreenState extends State<SearchScreen> {
           borderRadius: BorderRadius.circular(18),
           onTap: () {
             if (artist != null) {
-              Navigator.push(context, MaterialPageRoute(builder: (_) => ArtistScreen(name: artist.name, picture: artist.picture, id: artist.id)));
+              Navigator.push(context, artistRoute(artist.name, artist.picture, id: artist.id));
             } else {
               PlayerService.i.play(b.tracks, 0);
             }
@@ -331,7 +331,7 @@ class _SearchScreenState extends State<SearchScreen> {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: cs.outlineVariant)),
             child: Row(children: [
-              Cover(art, size: 96, radius: artist != null ? 48 : 12),
+              artist != null ? ArtistAvatar(name: artist.name, url: artist.picture, size: 96) : Cover(art, size: 96, radius: 12),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -368,12 +368,12 @@ class _SearchScreenState extends State<SearchScreen> {
           return ListView(children: [
             for (final a in b.artists)
               ListTile(
-                leading: Cover(a.picture, size: 52, radius: 26),
+                leading: ArtistAvatar(name: a.name, url: a.picture, size: 52),
                 title: Text(a.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: const Text('Artist'),
                 onTap: () => Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => ArtistScreen(name: a.name, picture: a.picture, id: a.id)),
+                  artistRoute(a.name, a.picture, id: a.id),
                 ),
               ),
           ]);

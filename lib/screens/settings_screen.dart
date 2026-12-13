@@ -1,23 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../services/download_service.dart';
-import '../services/player_service.dart';
-import '../services/history_service.dart';
-import '../services/stats_service.dart';
-import '../services/taste_service.dart';
 import '../services/settings_service.dart';
 import '../services/update_service.dart';
 import '../services/user_service.dart';
-import '../theme/app_theme.dart';
 import '../widgets/donate_sheet.dart';
-import '../widgets/choice_sheet.dart';
+import '../widgets/keycap.dart';
 import '../widgets/settings_parts.dart';
-import '../widgets/track_actions.dart';
 import 'about_screen.dart';
 import 'download_settings_screen.dart';
-import 'equalizer_screen.dart';
-import 'onboarding_screen.dart';
+import 'invite_screen.dart';
 import 'history_screen.dart';
+import 'settings_pages.dart';
 import 'stats_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -37,77 +31,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
-  void _snack(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-
-  Future<void> _editName(String current) async {
-    final name = await askName(context, title: 'Your name', initial: current, hint: 'Name', action: 'Save');
-    if (name != null) await UserService.doc.update({'name': name});
-  }
+  void _go(Widget page) => Navigator.push(context, MaterialPageRoute(builder: (_) => page));
 
   Future<void> _checkUpdate() async {
-    final info = await UpdateService.check();
+    final info = await UpdateService.check(fresh: true);
     if (!mounted) return;
     if (info == null) {
-      _snack("You're on the latest version.");
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("You're on the latest version.")));
     } else {
       showUpdateDialog(context, info);
     }
-  }
-
-  Future<void> _signOut() async {
-    final ok = await _confirm('Sign out?', 'Your data stays saved. Sign back in anytime to pick up where you left off.', 'Sign out');
-    if (ok != true) return;
-    await AuthService.signOut();
-    if (mounted) Navigator.popUntil(context, (r) => r.isFirst);
-  }
-
-  Future<void> _delete() async {
-    final ok = await _confirm(
-        'Delete account?',
-        'This removes your profile, liked songs, playlists and backup from Zunely, and clears what this account saved on this phone. It cannot be undone. You will be asked to confirm with Google.',
-        'Delete');
-    if (ok != true) return;
-    try {
-      final done = await AuthService.deleteAccount();
-      if (done && mounted) Navigator.popUntil(context, (r) => r.isFirst);
-    } catch (_) {
-      _snack('Could not delete the account. Try again.');
-    }
-  }
-
-  Future<bool?> _confirm(String title, String body, String action) => showDialog<bool>(
-        context: context,
-        builder: (d) => AlertDialog(
-          title: Text(title),
-          content: Text(body),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(action)),
-          ],
-        ),
-      );
-
-  void _pickQuality() {
-    final s = SettingsService.i;
-    showChoiceSheet(
-      context,
-      title: 'Audio quality',
-      labels: SettingsService.qualityNames,
-      hints: [for (var i = 0; i < SettingsService.qualityNames.length; i++) i == 0 ? 'Matches your connection' : '${SettingsService.qualityRates[i]} kbps'],
-      selected: s.quality,
-      onPick: s.setQuality,
-    );
-  }
-
-  void _pickCrossfade() {
-    final s = SettingsService.i;
-    showChoiceSheet(
-      context,
-      title: 'Crossfade',
-      labels: const ['Off', '3 seconds', '6 seconds', '9 seconds', '12 seconds'],
-      selected: s.crossfade ~/ 3,
-      onPick: (i) => s.setCrossfade(i * 3),
-    );
   }
 
   @override
@@ -115,128 +48,75 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final cs = Theme.of(context).colorScheme;
     final u = UserService.user;
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings', style: TextStyle(fontSize: 18))),
+      appBar: AppBar(title: const Text('Settings')),
       body: StreamBuilder(
         stream: UserService.doc.snapshots(),
         builder: (_, snap) {
-          final m = snap.data?.data() ?? {};
-          final name = '${m['name'] ?? ''}';
+          final name = '${snap.data?.data()?['name'] ?? ''}';
           return ListenableBuilder(
-            listenable: Listenable.merge([SettingsService.i, DownloadService.i, ThemeController.i]),
+            listenable: Listenable.merge([SettingsService.i, DownloadService.i]),
             builder: (_, __) {
               final s = SettingsService.i;
-              return ListView(padding: const EdgeInsets.only(bottom: 40), children: [
-                InkWell(
-                  onTap: () => _editName(name),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                    child: Row(children: [
-                      CircleAvatar(
-                        radius: 28,
-                        backgroundColor: cs.surfaceContainerHighest,
-                        backgroundImage: (u.photoURL ?? '').isEmpty ? null : NetworkImage(u.photoURL!),
-                        child: (u.photoURL ?? '').isEmpty ? const Icon(Icons.person_rounded) : null,
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(name.isEmpty ? 'Listener' : name,
-                              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                          const SizedBox(height: 2),
-                          Text(u.email ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-                        ]),
-                      ),
-                      Icon(Icons.edit_outlined, size: 20, color: cs.onSurfaceVariant),
-                    ]),
+              final groups = <Widget>[
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: cs.surface,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: cs.outlineVariant),
                   ),
-                ),
-                const SettingsHeader('Account'),
-                SettingsRow('Your taste',
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OnboardingScreen(editing: true)))),
-                SettingsRow('Listening history',
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HistoryScreen()))),
-                SettingsRow('Listening stats',
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StatsScreen()))),
-                const SettingsHeader('Playback'),
-                SettingsRow('Audio quality', value: SettingsService.qualityNames[s.quality], onTap: _pickQuality),
-                SettingsSwitch('Data saver', s.dataSaver, s.setDataSaver, hint: 'Lower quality on mobile data'),
-                SettingsSwitch('Autoplay', s.autoplay, s.setAutoplay, hint: 'Keep playing similar songs'),
-                SettingsSwitch('Skip silence', s.skipSilence, (v) async {
-                  await s.setSkipSilence(v);
-                  PlayerService.i.applySettings();
-                }),
-                SettingsRow('Crossfade', value: s.crossfade == 0 ? 'Off' : '${s.crossfade} s', onTap: _pickCrossfade),
-                SettingsRow('Equalizer',
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EqualizerScreen()))),
-                const SettingsHeader('Downloads'),
-                SettingsRow(
-                  'Download settings',
-                  value: s.offlineMode ? 'Offline mode on' : 'Offline mode off',
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DownloadSettingsScreen())),
-                ),
-                const SettingsHeader('Home'),
-                SettingsSwitch('Time of day mixes', s.timeMixes, s.setTimeMixes),
-                SettingsSwitch('Auto-scroll trending', s.autoSlide, s.setAutoSlide),
-                const SettingsHeader('Appearance'),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
-                  child: SegmentedButton<ThemeMode>(
-                    showSelectedIcon: false,
-                    style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                    segments: const [
-                      ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
-                      ButtonSegment(value: ThemeMode.light, label: Text('Light')),
-                      ButtonSegment(value: ThemeMode.system, label: Text('System')),
-                    ],
-                    selected: {ThemeController.i.mode},
-                    onSelectionChanged: (x) => ThemeController.i.set(x.first),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
                   child: Row(children: [
-                    for (var i = 0; i < accents.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 14),
-                        child: GestureDetector(
-                          onTap: () => ThemeController.i.setAccent(i),
-                          child: Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: accents.values.elementAt(i),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                  color: ThemeController.i.accentIndex == i ? cs.onSurface : Colors.transparent, width: 2.2),
-                            ),
-                            child: ThemeController.i.accentIndex == i
-                                ? const Icon(Icons.check_rounded, size: 17, color: Colors.white)
-                                : null,
-                          ),
-                        ),
-                      ),
+                    CircleAvatar(
+                      radius: 28,
+                      backgroundColor: cs.primary.withOpacity(0.15),
+                      backgroundImage: (u.photoURL ?? '').isEmpty ? null : NetworkImage(u.photoURL!),
+                      child: (u.photoURL ?? '').isEmpty
+                          ? Text((name.isEmpty ? 'L' : name[0]).toUpperCase(), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: cs.primary))
+                          : null,
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(name.isEmpty ? 'Listener' : name,
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
+                        const SizedBox(height: 2),
+                        Text(u.email ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                      ]),
+                    ),
                   ]),
                 ),
-                const SettingsHeader('Privacy'),
-                SettingsRow('Clear listening history', onTap: () async {
-                  await RecentStore.clear();
-                  await StatsStore.clear();
-                  await HistoryService.clear();
-                  await TasteService.i.clear();
-                  _snack('Listening history cleared');
-                }),
-                SettingsRow('Clear search history', onTap: () async {
-                  await SearchHistory.clear();
-                  _snack('Search history cleared');
-                }),
-                const SettingsHeader('About'),
-                SettingsRow('Check for updates', value: version, onTap: _checkUpdate),
-                SettingsRow('Donate', onTap: () => showDonateSheet(context)),
-                SettingsRow('About Zunely',
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutScreen()))),
-                const SizedBox(height: 14),
-                SettingsRow('Log out', onTap: _signOut),
-                SettingsRow('Delete account', color: cs.error, onTap: _delete),
+                SettingsGroup(title: 'Account', children: [
+                  SettingsNavRow(icon: Icons.person_rounded, title: 'Account', subtitle: 'Name, taste, log out', onTap: () => _go(const AccountSettingsScreen())),
+                ]),
+                SettingsGroup(title: 'Preferences', children: [
+                  SettingsNavRow(icon: Icons.palette_rounded, title: 'Appearance', subtitle: 'Theme, accent colour, home', onTap: () => _go(const AppearanceSettingsScreen())),
+                  SettingsNavRow(icon: Icons.graphic_eq_rounded, title: 'Playback', subtitle: 'Quality, crossfade, loudness, equalizer', onTap: () => _go(const PlaybackSettingsScreen())),
+                  SettingsNavRow(
+                    icon: Icons.download_rounded,
+                    title: 'Downloads',
+                    subtitle: s.offlineMode ? 'Offline mode on' : 'Offline mode off',
+                    onTap: () => _go(const DownloadSettingsScreen()),
+                  ),
+                ]),
+                SettingsGroup(title: 'Activity', children: [
+                  SettingsNavRow(icon: Icons.history_rounded, title: 'Listening history', subtitle: 'Everything you played', onTap: () => _go(const HistoryScreen())),
+                  SettingsNavRow(icon: Icons.bar_chart_rounded, title: 'Listening stats', subtitle: 'Your time and favourites', onTap: () => _go(const StatsScreen())),
+                ]),
+                SettingsGroup(title: 'Connect', children: [
+                  SettingsNavRow(icon: Icons.directions_car_rounded, title: 'Car and Bluetooth', subtitle: 'Auto-play, car mode', onTap: () => _go(const CarSettingsScreen())),
+                  SettingsNavRow(icon: Icons.group_add_rounded, title: 'Invite friends', subtitle: 'Share your link and see who joined', onTap: () => _go(const InviteScreen())),
+                ]),
+                SettingsGroup(title: 'Privacy', children: [
+                  SettingsNavRow(icon: Icons.shield_rounded, title: 'Privacy and data', subtitle: 'Clear history, policies', onTap: () => _go(const PrivacySettingsScreen())),
+                ]),
+                SettingsGroup(title: 'App', children: [
+                  SettingsNavRow(icon: Icons.system_update_rounded, title: 'App updates', subtitle: version.isEmpty ? 'Check for a new version' : 'Version $version', onTap: _checkUpdate),
+                                  SettingsNavRow(icon: Icons.favorite_rounded, title: 'Support Zunely', subtitle: 'Donate through UPI', onTap: () => showDonateSheet(context)),
+                  SettingsNavRow(icon: Icons.info_rounded, title: 'About Zunely', subtitle: 'Developer, credits and contact', onTap: () => _go(const AboutScreen())),
+                ]),
+              ];
+              return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 40), children: [
+                for (var i = 0; i < groups.length; i++) EnterStagger(index: i, child: groups[i]),
               ]);
             },
           );

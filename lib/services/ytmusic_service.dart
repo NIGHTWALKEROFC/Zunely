@@ -24,7 +24,7 @@ class YtMusicService {
     try {
       final r = await http
           .post(
-            Uri.parse('$_base/$endpoint?alt=json&key=$_key'),
+            Uri.parse(endpoint.contains('?') ? '$_base/$endpoint&alt=json&key=$_key' : '$_base/$endpoint?alt=json&key=$_key'),
             headers: {'User-Agent': _agent, 'Content-Type': 'application/json', 'Origin': 'https://music.youtube.com'},
             body: jsonEncode({...body, 'context': _context()}),
           )
@@ -204,5 +204,83 @@ class YtMusicService {
       }
     }
     return out;
+  }
+
+  static Future<({String name, List<Track> tracks})?> playlist(String id, {int limit = 500}) async {
+    final first = await _post('browse', {'browseId': id.startsWith('VL') ? id : 'VL$id'});
+    if (first == null) return null;
+    var name = '${_nav(first, ['header', 'musicDetailHeaderRenderer', 'title', 'runs', 0, 'text']) ?? _nav(first, ['header', 'musicEditablePlaylistDetailHeaderRenderer', 'header', 'musicDetailHeaderRenderer', 'title', 'runs', 0, 'text']) ?? _nav(first, ['header', 'musicResponsiveHeaderRenderer', 'title', 'runs', 0, 'text']) ?? ''}'.trim();
+    if (name.isEmpty || name == 'null') name = 'Imported playlist';
+    final out = <Track>[];
+    final seen = <String>{};
+
+    void take(dynamic items) {
+      if (items is! List) return;
+      for (final item in items) {
+        final r = item is Map ? item['musicResponsiveListItemRenderer'] : null;
+        if (r is! Map) continue;
+        try {
+          final vid = '${_nav(r, ['playlistItemData', 'videoId']) ?? _nav(r, ['overlay', 'musicItemThumbnailOverlayRenderer', 'content', 'musicPlayButtonRenderer', 'playNavigationEndpoint', 'watchEndpoint', 'videoId'])}';
+          if (vid.isEmpty || vid == 'null' || !seen.add(vid)) continue;
+          final cols = r['flexColumns'];
+          if (cols is! List || cols.isEmpty) continue;
+          final title = '${_nav(cols[0], ['musicResponsiveListItemFlexColumnRenderer', 'text', 'runs', 0, 'text'])}'.trim();
+          if (title.isEmpty || title == 'null') continue;
+          final runs = cols.length > 1 ? _nav(cols[1], ['musicResponsiveListItemFlexColumnRenderer', 'text', 'runs']) : null;
+          final ({List<String> artists, int? seconds}) info = runs is List ? _runs(runs) : (artists: <String>[], seconds: null);
+          var seconds = info.seconds;
+          final fixed = r['fixedColumns'];
+          if (seconds == null && fixed is List && fixed.isNotEmpty) {
+            seconds = _duration('${_nav(fixed[0], ['musicResponsiveListItemFixedColumnRenderer', 'text', 'runs', 0, 'text'])}');
+          }
+          out.add(Track(
+            id: 'yt:$vid',
+            title: title,
+            artist: info.artists.isEmpty ? 'Unknown artist' : info.artists.join(', '),
+            art: _lastThumb(_nav(r, ['thumbnail', 'musicThumbnailRenderer', 'thumbnail', 'thumbnails'])),
+            url: '',
+            seconds: seconds ?? 0,
+            source: 'YouTube Music',
+          ));
+        } catch (_) {
+          continue;
+        }
+      }
+    }
+
+    String? token(dynamic node) {
+      if (node is! Map) return null;
+      final direct = _nav(node, ['continuations', 0, 'nextContinuationData', 'continuation']);
+      if (direct != null) return '$direct';
+      final item = _nav(node, ['contents']);
+      if (item is List && item.isNotEmpty) {
+        final last = item.last;
+        final t = _nav(last, ['continuationItemRenderer', 'continuationEndpoint', 'continuationCommand', 'token']);
+        if (t != null) return '$t';
+      }
+      return null;
+    }
+
+    final shelf = _nav(first, ['contents', 'twoColumnBrowseResultsRenderer', 'secondaryContents', 'sectionListRenderer', 'contents', 0, 'musicPlaylistShelfRenderer']) ??
+        _nav(first, ['contents', 'singleColumnBrowseResultsRenderer', 'tabs', 0, 'tabRenderer', 'content', 'sectionListRenderer', 'contents', 0, 'musicPlaylistShelfRenderer']);
+    take(_nav(shelf, ['contents']));
+    var next = token(shelf);
+    var guard = 0;
+    while (next != null && out.length < limit && guard++ < 12) {
+      final j = await _post('browse?ctoken=$next&continuation=$next&type=next', {});
+      if (j == null) break;
+      final cont = _nav(j, ['continuationContents', 'musicPlaylistShelfContinuation']);
+      if (cont != null) {
+        take(_nav(cont, ['contents']));
+        next = token(cont);
+        continue;
+      }
+      final actions = _nav(j, ['onResponseReceivedActions', 0, 'appendContinuationItemsAction', 'continuationItems']);
+      take(actions);
+      next = actions is List && actions.isNotEmpty
+          ? (_nav(actions.last, ['continuationItemRenderer', 'continuationEndpoint', 'continuationCommand', 'token']) as String?)
+          : null;
+    }
+    return out.isEmpty ? null : (name: name, tracks: out.take(limit).toList());
   }
 }

@@ -5,7 +5,16 @@ import '../services/player_service.dart';
 import '../services/shared_playlists.dart';
 import '../services/settings_service.dart';
 import '../services/update_service.dart';
-import '../widgets/download_banner.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/account.dart';
+import '../services/car_service.dart';
+import '../services/collab_service.dart';
+import '../widgets/playlist_actions.dart';
+import '../services/download_service.dart';
+import '../services/integrity.dart';
+import '../services/referral_service.dart';
+import '../services/version_stats.dart';
+import '../widgets/keycap.dart';
 import '../widgets/mini_player.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
@@ -27,9 +36,23 @@ class _ShellState extends State<Shell> {
     _links();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      Integrity.watch(context);
       AppEvents.run(context);
       _offlinePrompt();
+      VersionStats.report();
+      ReferralService.autoRedeem();
+      CarService.start();
+      _dailyCleanup();
     });
+  }
+
+  Future<void> _dailyCleanup() async {
+    final p = await SharedPreferences.getInstance();
+    final day = DateTime.now().millisecondsSinceEpoch ~/ 86400000;
+    final slot = Account.key('cleanupDay');
+    if (p.getInt(slot) == day) return;
+    await p.setInt(slot, day);
+    await DownloadService.i.cleanupStale();
   }
 
   StreamSubscription<Uri>? _linkSub;
@@ -44,12 +67,18 @@ class _ShellState extends State<Shell> {
   }
 
   void _open(Uri uri) {
+    final collab = CollabService.parse(uri.toString());
+    if (collab != null && mounted) {
+      joinCollabFlow(context, collab.id, collab.token);
+      return;
+    }
     final id = SharedPlaylists.parse(uri.toString());
     if (id != null && mounted) SharedPlaylists.open(context, id);
   }
 
   @override
   void dispose() {
+    Integrity.stop();
     _linkSub?.cancel();
     PlayerService.i.notice.removeListener(_notice);
     super.dispose();
@@ -110,12 +139,15 @@ class _ShellState extends State<Shell> {
         Expanded(
           child: IndexedStack(index: tab, children: const [HomeScreen(), SearchScreen(), LibraryScreen()]),
         ),
-        const DownloadBanner(),
         const MiniPlayer(),
       ]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
+        onDestinationSelected: (i) {
+          if (i == tab) return;
+          setState(() => tab = i);
+          Stagger.replay();
+        },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
           NavigationDestination(icon: Icon(Icons.search_rounded), selectedIcon: Icon(Icons.search_rounded), label: 'Search'),
