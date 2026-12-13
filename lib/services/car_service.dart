@@ -8,13 +8,12 @@ class CarService {
   static Timer? _pending;
 
   static bool _isCarOrBluetooth(AudioDevice d) =>
-      d.isOutput &&
-      (d.type == AudioDeviceType.bluetoothA2dp || d.type == AudioDeviceType.bluetoothSco || d.type == AudioDeviceType.usbAudio);
+      d.isOutput && (d.type == AudioDeviceType.bluetoothA2dp || d.type == AudioDeviceType.bluetoothSco);
 
   static Future<void> start() async {
     if (_sub != null) return;
     final session = await AudioSession.instance;
-    _sub = session.devicesChangedStream.listen((e) {
+    _sub = session.devicesChangedEventStream.listen((e) {
       final ps = PlayerService.i;
       if (e.devicesAdded.any(_isCarOrBluetooth) && SettingsService.i.carAutoPlay) {
         _pending?.cancel();
