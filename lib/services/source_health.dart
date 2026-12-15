@@ -26,9 +26,9 @@ class SourceHealth {
   static void failure(String name) {
     final s = _states.putIfAbsent(name, _State.new);
     s.failures++;
-    if (s.failures >= 3) {
+    if (s.failures >= 5) {
       s.failures = 0;
-      s.until = DateTime.now().add(const Duration(minutes: 3));
+      s.until = DateTime.now().add(const Duration(seconds: 90));
     }
   }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/config.dart';
+import 'toast.dart';
 
 Future<void> showDonateSheet(BuildContext context) => showModalBottomSheet(
       context: context,
@@ -62,13 +63,13 @@ class _DonateSheetState extends State<_DonateSheet> {
       Navigator.pop(context);
     } else {
       await Clipboard.setData(const ClipboardData(text: Config.upiId));
-      messenger.showSnackBar(const SnackBar(content: Text('No UPI app found. UPI ID copied.')));
+      messenger.toast(const SnackBar(content: Text('No UPI app found. UPI ID copied.')));
     }
   }
 
   Future<void> _copy() async {
     await Clipboard.setData(const ClipboardData(text: Config.upiId));
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('UPI ID copied')));
+    if (mounted) ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('UPI ID copied')));
   }
 
   @override

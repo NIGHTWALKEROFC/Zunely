@@ -19,6 +19,7 @@ import '../widgets/mini_player.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
 import 'search_screen.dart';
+import '../widgets/toast.dart';
 
 class Shell extends StatefulWidget {
   const Shell({super.key});
@@ -87,7 +88,7 @@ class _ShellState extends State<Shell> {
   void _notice() {
     final m = PlayerService.i.notice.value;
     if (m == null || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    ScaffoldMessenger.of(context).toast(SnackBar(content: Text(m)));
     PlayerService.i.notice.value = null;
   }
 

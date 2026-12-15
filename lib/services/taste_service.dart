@@ -109,7 +109,6 @@ class TasteService {
 
   bool wasSkipped(String id) => _skipped.contains(id);
 
-  bool get hasHistory => _artists.isNotEmpty;
 
   List<String> topArtists(int n) {
     final e = _artists.entries.where((e) => e.value > 0).toList()..sort((a, b) => b.value.compareTo(a.value));

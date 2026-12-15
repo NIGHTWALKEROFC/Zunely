@@ -461,7 +461,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ImportScreen())),
+              onPressed: () async {
+                final done = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const ImportScreen()));
+                if (done == true && mounted && !saving) _next();
+              },
               icon: const Icon(Icons.link_rounded),
               label: const Text('Import now'),
             ),

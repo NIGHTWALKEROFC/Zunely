@@ -3,11 +3,13 @@ import '../models/collab.dart';
 import '../models/track.dart';
 import '../services/collab_service.dart';
 import '../services/player_service.dart';
+import '../widgets/collab_help.dart';
 import '../widgets/collab_sheets.dart';
 import '../widgets/common.dart';
 import '../widgets/download_prompt.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/track_actions.dart';
+import '../widgets/toast.dart';
 
 class CollabScreen extends StatefulWidget {
   final String id;
@@ -29,7 +31,7 @@ class _CollabScreenState extends State<CollabScreen> {
     final c = await CollabService.i.fetch(widget.id);
     if (!mounted) return;
     if (c == null && !CollabService.i.has(widget.id)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('You no longer have access to this playlist.')));
+      ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('You no longer have access to this playlist.')));
       Navigator.pop(context);
       return;
     }
@@ -42,11 +44,11 @@ class _CollabScreenState extends State<CollabScreen> {
     try {
       await CollabService.i.removeTrack(c.id, t.id);
     } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text('Could not remove it. Try again.')));
+      messenger.toast(const SnackBar(content: Text('Could not remove it. Try again.')));
       return;
     }
     messenger.clearSnackBars();
-    messenger.showSnackBar(SnackBar(
+    messenger.toast(SnackBar(
       content: Text('Removed ${t.title}'),
       duration: const Duration(seconds: 6),
       action: SnackBarAction(label: 'Undo', onPressed: () => CollabService.i.insertTrack(c.id, index, t)),
@@ -107,6 +109,8 @@ class _CollabScreenState extends State<CollabScreen> {
                       _rename(c);
                     case 'download':
                       downloadMany(context, c.tracks);
+                    case 'help':
+                      showCollabHelp(context);
                     case 'leave':
                       showMembersSheet(context, c, onLeft: () => Navigator.pop(context));
                     default:
@@ -116,6 +120,7 @@ class _CollabScreenState extends State<CollabScreen> {
                 itemBuilder: (_) => [
                   const PopupMenuItem(value: 'rename', child: Text('Rename')),
                   const PopupMenuItem(value: 'download', child: Text('Download all')),
+                  const PopupMenuItem(value: 'help', child: Text('How it works')),
                   if (!owner) const PopupMenuItem(value: 'leave', child: Text('Leave playlist')),
                   if (owner) const PopupMenuItem(value: 'delete', child: Text('Delete for everyone')),
                 ],

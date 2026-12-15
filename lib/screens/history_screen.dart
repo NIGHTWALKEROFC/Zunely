@@ -43,6 +43,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
   }
 
+  String _clock(DateTime d) {
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    return '$h:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'AM' : 'PM'}';
+  }
+
   String _day(DateTime d) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -120,7 +125,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
                                     child: Text(_day(e.at), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                                   ),
-                                TrackTile(track: e.track, list: tracks, index: n),
+                                Row(children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 16),
+                                    child: SizedBox(
+                                      width: 54,
+                                      child: Text(_clock(e.at), style: mono(context, size: 11.5)),
+                                    ),
+                                  ),
+                                  Expanded(child: TrackTile(track: e.track, list: tracks, index: n)),
+                                ]),
                               ]);
                             },
                           ),

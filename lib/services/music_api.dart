@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/catalog.dart';
 import '../core/config.dart';
 import '../models/collection.dart';
 import '../models/track.dart';
 import 'artwork_service.dart';
+import 'connectivity_service.dart';
 import 'chart_service.dart';
 import 'metadata_service.dart';
 import 'ranking.dart';
@@ -47,7 +49,7 @@ class MusicApi {
   static Future<List<Track>> _cached(String key, Future<List<Track>> Function() load, {int minutes = 25}) {
     final hit = _memo[key];
     if (hit != null && hit.until.isAfter(DateTime.now())) return hit.value;
-    final f = load();
+    final f = _withDisk(key, load, minutes);
     _memo[key] = _Memo(f, DateTime.now().add(Duration(minutes: minutes)));
     f.then((v) {
       if (v.isEmpty) _memo.remove(key);
@@ -55,6 +57,49 @@ class MusicApi {
       _memo.remove(key);
     });
     return f;
+  }
+
+  static Future<List<Track>> _withDisk(String key, Future<List<Track>> Function() load, int minutes) async {
+    final p = await SharedPreferences.getInstance();
+    final slot = 'mc:$key';
+    List<Track>? disk;
+    final raw = p.getString(slot);
+    final at = p.getInt('mc_at:$key') ?? 0;
+    if (raw != null) {
+      try {
+        disk = [for (final m in jsonDecode(raw) as List) Track.fromMap(Map<String, dynamic>.from(m as Map))];
+      } catch (_) {}
+    }
+    final age = DateTime.now().millisecondsSinceEpoch - at;
+    Future<List<Track>> fresh() async {
+      final v = await load();
+      if (v.isNotEmpty) {
+        await p.setString(slot, jsonEncode([for (final t in v) t.toMap()]));
+        await p.setInt('mc_at:$key', DateTime.now().millisecondsSinceEpoch);
+        final keys = p.getStringList('mc_keys') ?? <String>[];
+        keys.remove(key);
+        keys.add(key);
+        while (keys.length > 70) {
+          final old = keys.removeAt(0);
+          await p.remove('mc:$old');
+          await p.remove('mc_at:$old');
+        }
+        await p.setStringList('mc_keys', keys);
+      }
+      return v;
+    }
+
+    if (disk != null && disk.isNotEmpty && age < 24 * 3600 * 1000) {
+      if (age >= minutes * 60 * 1000) fresh().catchError((_) => disk!);
+      return disk;
+    }
+    try {
+      final v = await fresh();
+      if (v.isEmpty && disk != null) return disk;
+      return v;
+    } catch (_) {
+      return disk ?? <Track>[];
+    }
   }
 
   static Future<List<Track>> _safe(Future<List<Track>> f, {int seconds = 9}) =>
@@ -76,6 +121,7 @@ class MusicApi {
     try {
       final r = await http.get(uri).timeout(const Duration(seconds: 12));
       if (r.statusCode != 200) return null;
+      ConnectivityService.i.reportOk();
       return jsonDecode(utf8.decode(r.bodyBytes));
     } catch (_) {
       return null;
@@ -142,8 +188,6 @@ class MusicApi {
           )
     ];
   }
-
-  static Future<List<Track>> jamendoPopular() => _jamendoList({'order': 'popularity_week'});
 
   static Future<List<Track>> _openverse(String q) async {
     final j = await _get(Uri.https('api.openverse.org', '/v1/audio/', {'q': q, 'page_size': '30', 'category': 'music'}));
@@ -226,26 +270,32 @@ class MusicApi {
     return ArtworkService.fill(out.take(20).toList());
   }
 
-  static Future<List<Track>> search(String q) async {
-    final saavnF = _safe(SaavnApi.search(q, n: 30));
-    final musicF = _safe(YtMusicService.search(q, limit: 20));
+  static Future<List<Track>> search(String q, {void Function(List<Track>)? onQuick}) async {
+    final saavnF = _safe(SaavnApi.search(q, n: 30), seconds: 8);
+    final musicF = _safe(YtMusicService.search(q, limit: 20), seconds: 8);
     final ytF = _safe(YoutubeService.search(q, limit: 12), seconds: 8);
-    final audiusF = _safe(_audiusSearch(q));
-    final jamendoF = _safe(_jamendoList({'search': q}));
-    final saavn = await saavnF;
-    final music = await musicF;
-    final yt = await ytF;
-    final audius = await audiusF;
-    final jamendo = await jamendoF;
-    var all = [...saavn, ...music, ...yt, ...audius, ...jamendo];
+    final audiusF = _safe(_audiusSearch(q), seconds: 8);
+    final jamendoF = _safe(_jamendoList({'search': q}), seconds: 8);
+    final primary = await Future.wait([saavnF, musicF]);
+    final quick = [...primary[0], ...primary[1]];
+    if (onQuick != null && quick.isNotEmpty) onQuick(Ranking.rank(q, quick).take(40).toList());
+    final grace = const Duration(milliseconds: 1800);
+    final others = await Future.wait([
+      for (final f in [ytF, audiusF, jamendoF]) f.timeout(grace, onTimeout: () => <Track>[]),
+    ]);
+    var all = [...quick, for (final o in others) ...o];
     if (Ranking.dedupe(all).length < 8) {
-      all = [...all, ...await _safe(_archive(q), seconds: 10), ...await _safe(_openverse(q))];
+      all = [
+        ...all,
+        ...await _safe(_archive(q), seconds: 6),
+        ...await _safe(_openverse(q), seconds: 6),
+      ];
     }
     final key = Ranking.norm(q);
     if (all.isEmpty) return _lastGood[key] ?? [];
     final ranked = Ranking.rank(q, all).take(50).toList();
-    final polished = await MetadataService.fill(ranked);
-    final result = await ArtworkService.fill(polished);
+    final polished = await MetadataService.fill(ranked).timeout(const Duration(milliseconds: 2500), onTimeout: () => ranked).catchError((_) => ranked);
+    final result = await ArtworkService.fill(polished).timeout(const Duration(milliseconds: 2500), onTimeout: () => polished).catchError((_) => polished);
     if (result.isNotEmpty) {
       _lastGood[key] = result;
       if (_lastGood.length > 40) _lastGood.remove(_lastGood.keys.first);
@@ -265,16 +315,43 @@ class MusicApi {
     return true;
   }
 
-  static Future<SearchBundle> _bundle(String q, {String? corrected}) async {
-    final tracksF = search(q);
-    final artistsF = SaavnApi.searchArtists(q);
-    final albumsF = SaavnApi.searchAlbums(q);
-    final playlistsF = SaavnApi.searchPlaylists(q);
-    return SearchBundle(await tracksF, await artistsF, await albumsF, await playlistsF, corrected: corrected);
+  static Future<SearchBundle> _bundle(String q, {String? corrected, void Function(SearchBundle)? onPartial}) async {
+    var artists = <ArtistPick>[];
+    var albums = <Collection>[];
+    var playlists = <Collection>[];
+    var tracks = <Track>[];
+    var done = false;
+
+    void emit() {
+      if (!done && onPartial != null) onPartial(SearchBundle(tracks, artists, albums, playlists, corrected: corrected));
+    }
+
+    final artistsF = SaavnApi.searchArtists(q).then((v) {
+      artists = v;
+      emit();
+      return v;
+    }).catchError((_) => <ArtistPick>[]);
+    final albumsF = SaavnApi.searchAlbums(q).then((v) {
+      albums = v;
+      emit();
+      return v;
+    }).catchError((_) => <Collection>[]);
+    final playlistsF = SaavnApi.searchPlaylists(q).then((v) {
+      playlists = v;
+      emit();
+      return v;
+    }).catchError((_) => <Collection>[]);
+    final tracksF = search(q, onQuick: (t) {
+      tracks = t;
+      emit();
+    });
+    final result = SearchBundle(await tracksF, await artistsF, await albumsF, await playlistsF, corrected: corrected);
+    done = true;
+    return result;
   }
 
-  static Future<SearchBundle> searchAll(String q, {bool allowCorrection = true}) async {
-    final first = await _bundle(q);
+  static Future<SearchBundle> searchAll(String q, {bool allowCorrection = true, void Function(SearchBundle)? onPartial}) async {
+    final first = await _bundle(q, onPartial: onPartial);
     if (!allowCorrection || !_weak(q, first.tracks)) return first;
     final fix = await SuggestService.correction(q);
     if (fix == null) return first;
@@ -282,6 +359,37 @@ class MusicApi {
     if (second.tracks.length >= first.tracks.length || first.isEmpty) return second;
     return first;
   }
+
+  static Future<List<Track>> genreTrending(String genre, List<String> langs, {int limit = 30}) {
+    final use = _saavnLangs(langs);
+    return _cached('gtrend:$genre:${use.join(',')}', () async {
+      final q = Catalog.query(genre);
+      final lists = await Future.wait([
+        for (final l in use) _safe(SaavnApi.playlistSongs('$l trending $q', take: 2), seconds: 14),
+        for (final l in use) _safe(SaavnApi.search('$l trending $q songs', n: 20)),
+        _safe(SaavnApi.playlistSongs('top $q', take: 1), seconds: 14),
+      ]);
+      var out = Ranking.dedupe(Ranking.interleave(lists));
+      out = out.where((t) => !TasteService.i.wasSkipped(t.id)).toList();
+      return ArtworkService.fill(out.take(limit).toList());
+    }, minutes: 60);
+  }
+
+  static Future<List<Track>> newSongs() {
+    final langs = _saavnLangs(SaavnApi.languages);
+    return _cached('new-songs:${langs.join(',')}', () async {
+      final homes = await Future.wait([
+        for (final l in langs) SaavnApi.home(langs: [l]).then((h) => h.albums).catchError((_) => <Collection>[])
+      ]);
+      final albums = [for (final h in homes) ...h.take(4)];
+      final details = await Future.wait([
+        for (final a in albums) SaavnApi.album(a.id).catchError((_) => null),
+      ]);
+      final lists = [for (final d in details) if (d != null) d.tracks.take(3).toList()];
+      return Ranking.dedupe(Ranking.interleave(lists)).take(30).toList();
+    });
+  }
+
 
   static List<String> _saavnLangs(List<String> langs) {
     final use = [

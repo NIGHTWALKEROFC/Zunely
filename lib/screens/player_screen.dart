@@ -6,6 +6,7 @@ import '../services/download_service.dart';
 import '../services/player_service.dart';
 import '../services/settings_service.dart';
 import '../services/share_service.dart';
+import '../widgets/album_backdrop.dart';
 import '../widgets/common.dart';
 import '../widgets/keycap.dart';
 import 'car_screen.dart';
@@ -15,6 +16,7 @@ import '../theme/app_theme.dart';
 import '../widgets/player_sheets.dart';
 import '../widgets/track_actions.dart';
 import 'artist_screen.dart';
+import '../widgets/toast.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key});
@@ -47,7 +49,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           iconSize: 26,
           onPressed: () {
             ds.enqueue([t]);
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Added ${t.title} to downloads')));
+            ScaffoldMessenger.of(context).toast(SnackBar(content: Text('Added ${t.title} to downloads')));
           },
           icon: Icon(Icons.download_rounded, color: cs.onSurfaceVariant),
         );
@@ -102,10 +104,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
               IconButton(onPressed: () => showTrackActions(context, t), icon: const Icon(Icons.more_vert_rounded)),
             ],
           ),
-          body: Tinted(
+          body: AlbumBackdrop(
             art: t.art,
-            strength: 0.7,
-            height: size.height,
             child: SafeArea(
               child: LayoutBuilder(
                 builder: (_, box) {

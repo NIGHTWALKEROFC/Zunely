@@ -10,7 +10,9 @@ import 'account.dart';
 import 'connectivity_service.dart';
 import 'download_service.dart';
 import 'integrity.dart';
+import 'lyrics_service.dart';
 import 'play_log.dart';
+import 'track_fallback.dart';
 import 'history_service.dart';
 import 'widget_service.dart';
 import 'music_api.dart';
@@ -48,6 +50,8 @@ class PlayerService extends ChangeNotifier {
   Timer? _ticker;
   DateTime? sleepAt;
   final sleepLeft = ValueNotifier<Duration?>(null);
+  bool _sleepHold = false;
+  StreamSubscription<Duration>? _posSub;
   bool sleepAfterSong = false;
   Track? _tracking;
   int _heard = 0;
@@ -63,7 +67,10 @@ class PlayerService extends ChangeNotifier {
     player.playbackEventStream.listen((_) {}, onError: _onError);
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       _checkSleep();
-      if (_tracking != null && player.playing && player.processingState == ProcessingState.ready) _heard++;
+      if (_tracking != null && player.playing && player.processingState == ProcessingState.ready) {
+        _heard++;
+        if (_heard == 5) HistoryService.add(_tracking!);
+      }
       if (player.playing && ++_saveTick % 5 == 0) _saveResume();
     });
     _fader = Timer.periodic(const Duration(milliseconds: 350), (_) => _fade());
@@ -82,13 +89,9 @@ class PlayerService extends ChangeNotifier {
       PlayLog.add(t);
     }
     notifyListeners();
-    if (sleepAfterSong) {
-      sleepAfterSong = false;
-      player.pause();
-      player.seek(Duration.zero);
-      notifyListeners();
-    }
+    if (sleepAfterSong) _sleepNow();
     DownloadService.i.markPlayed(t.id);
+    LyricsService.prefetch(t);
     _cacheCurrent(t);
     _extend(force: false);
     WidgetService.update(t, player.playing);
@@ -96,6 +99,7 @@ class PlayerService extends ChangeNotifier {
   }
 
   void _fade() {
+    if (_sleepHold) return;
     var v = 1.0;
     if (player.playing) {
       final cf = SettingsService.i.crossfade;
@@ -133,18 +137,37 @@ class PlayerService extends ChangeNotifier {
     if (at == null) return;
     final left = at.difference(DateTime.now());
     if (left <= Duration.zero) {
-      sleepAt = null;
-      sleepLeft.value = null;
-      player.pause();
-      _volume = 1;
-      player.setVolume(1);
-      notifyListeners();
+      _sleepNow();
     } else {
       sleepLeft.value = left;
     }
   }
 
+  Future<void> _sleepNow() async {
+    if (_sleepHold) return;
+    _sleepHold = true;
+    sleepAt = null;
+    sleepAfterSong = false;
+    sleepLeft.value = null;
+    _posSub?.cancel();
+    _posSub = null;
+    notifyListeners();
+    try {
+      await player.pause();
+      await player.setVolume(0);
+    } catch (_) {}
+    await Future.delayed(const Duration(milliseconds: 300));
+    try {
+      if (player.playing) await player.pause();
+    } catch (_) {}
+  }
+
   void _onState(PlayerState s) {
+    if (_sleepHold && s.playing) {
+      _sleepHold = false;
+      _volume = 1;
+      player.setVolume(1);
+    }
     notifyListeners();
     if (current != null) WidgetService.update(current!, s.playing);
     if (!s.playing) _saveResume();
@@ -155,7 +178,24 @@ class PlayerService extends ChangeNotifier {
   }
 
   Future<void> _onError(Object e, StackTrace st) async {
-    final next = (player.currentIndex ?? index) + 1;
+    if (_sleepHold) return;
+    final i = player.currentIndex ?? index;
+    final c = _concat;
+    if (c != null && i >= 0 && i < queue.length) {
+      final alt = await TrackFallback.find(queue[i]);
+      if (alt != null) {
+        try {
+          queue[i] = alt;
+          await c.removeAt(i);
+          await c.insert(i, _source(alt));
+          await player.seek(Duration.zero, index: i);
+          player.play();
+          notifyListeners();
+          return;
+        } catch (_) {}
+      }
+    }
+    final next = i + 1;
     if (next < queue.length) {
       try {
         await player.seek(Duration.zero, index: next);
@@ -173,7 +213,6 @@ class PlayerService extends ChangeNotifier {
     final length = t.seconds > 0 ? t.seconds : 180;
     if (heard >= 10 && (heard >= 30 || heard >= length * 0.5)) {
       StatsStore.record(t, heard);
-      HistoryService.add(t);
       TasteService.i.played(t);
     } else if (heard < 10) {
       TasteService.i.skipped(t);
@@ -185,6 +224,7 @@ class PlayerService extends ChangeNotifier {
   }
 
   Future<void> _atEnd() async {
+    if (_sleepHold) return;
     if (!SettingsService.i.autoplay || queue.isEmpty || _concat == null) return;
     await _extend(force: true);
     final next = index + 1;
@@ -235,8 +275,29 @@ class PlayerService extends ChangeNotifier {
 
   Future<void> play(List<Track> list, int start) async {
     if (Integrity.bad) return;
+    if (_sleepHold) {
+      _sleepHold = false;
+      _volume = 1;
+      player.setVolume(1);
+    }
+    if (sleepAfterSong) {
+      sleepAfterSong = false;
+      _posSub?.cancel();
+      _posSub = null;
+    }
     var tracks = [...list];
     var from = start.clamp(0, tracks.isEmpty ? 0 : tracks.length - 1);
+    if (tracks.isNotEmpty && tracks[from].unavailable) {
+      final next = tracks.indexWhere((t) => !t.unavailable, from);
+      if (next < 0) {
+        notice.value = '${tracks[from].title} is not available right now.';
+        return;
+      }
+      from = next;
+    }
+    final wantedId = tracks.isEmpty ? null : tracks[from].id;
+    tracks = [for (final t in tracks) if (!t.unavailable) t];
+    from = tracks.indexWhere((t) => t.id == wantedId).clamp(0, tracks.isEmpty ? 0 : tracks.length - 1);
     if (!ConnectivityService.i.online) {
       final wanted = tracks.isEmpty ? null : tracks[from].id;
       tracks = [for (final t in tracks) if (DownloadService.i.isDownloaded(t.id)) t];
@@ -312,12 +373,20 @@ class PlayerService extends ChangeNotifier {
   }
 
   void setSleep(Duration? d, {bool afterSong = false}) {
+    _posSub?.cancel();
+    _posSub = null;
     sleepAfterSong = afterSong;
     sleepAt = d == null ? null : DateTime.now().add(d);
     sleepLeft.value = d;
     if (d == null && !afterSong) {
       _volume = 1;
       player.setVolume(1);
+    }
+    if (afterSong) {
+      _posSub = player.positionStream.listen((p) {
+        final total = player.duration;
+        if (sleepAfterSong && total != null && total > Duration.zero && p >= total - const Duration(milliseconds: 450)) _sleepNow();
+      });
     }
     notifyListeners();
   }

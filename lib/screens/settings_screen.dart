@@ -9,10 +9,64 @@ import '../widgets/keycap.dart';
 import '../widgets/settings_parts.dart';
 import 'about_screen.dart';
 import 'download_settings_screen.dart';
+import 'equalizer_screen.dart';
+import 'storage_screen.dart';
 import 'invite_screen.dart';
 import 'history_screen.dart';
 import 'settings_pages.dart';
 import 'stats_screen.dart';
+import '../widgets/toast.dart';
+
+class _Hit {
+  final String title;
+  final String where;
+  final String words;
+  final IconData icon;
+  final Widget Function() page;
+  const _Hit(this.title, this.where, this.words, this.icon, this.page);
+}
+
+final List<_Hit> _index = [
+  _Hit('Name', 'Account', 'profile username display', Icons.person_rounded, () => const AccountSettingsScreen()),
+  _Hit('Email', 'Account', 'mail address google', Icons.person_rounded, () => const AccountSettingsScreen()),
+  _Hit('Your taste', 'Account', 'languages genres artists onboarding preferences', Icons.person_rounded, () => const AccountSettingsScreen()),
+  _Hit('Log out', 'Account', 'sign out session', Icons.person_rounded, () => const AccountSettingsScreen()),
+  _Hit('Delete account', 'Account', 'remove erase data', Icons.person_rounded, () => const AccountSettingsScreen()),
+  _Hit('Theme', 'Appearance', 'dark light system mode', Icons.palette_rounded, () => const AppearanceSettingsScreen()),
+  _Hit('Accent colour', 'Appearance', 'color colours highlight', Icons.palette_rounded, () => const AppearanceSettingsScreen()),
+  _Hit('Time of day mixes', 'Appearance', 'home morning evening night', Icons.palette_rounded, () => const AppearanceSettingsScreen()),
+  _Hit('Auto-scroll trending', 'Appearance', 'slide carousel home', Icons.palette_rounded, () => const AppearanceSettingsScreen()),
+  _Hit('Audio quality', 'Playback', 'bitrate streaming kbps', Icons.graphic_eq_rounded, () => const PlaybackSettingsScreen()),
+  _Hit('Data saver', 'Playback', 'mobile data lower quality', Icons.graphic_eq_rounded, () => const PlaybackSettingsScreen()),
+  _Hit('Autoplay', 'Playback', 'similar songs queue end', Icons.graphic_eq_rounded, () => const PlaybackSettingsScreen()),
+  _Hit('Crossfade', 'Playback', 'fade between songs gapless', Icons.graphic_eq_rounded, () => const PlaybackSettingsScreen()),
+  _Hit('Loudness boost', 'Playback', 'volume louder gain', Icons.graphic_eq_rounded, () => const PlaybackSettingsScreen()),
+  _Hit('Equalizer', 'Playback', 'bass treble eq sound', Icons.graphic_eq_rounded, () => const EqualizerScreen()),
+  _Hit('Offline mode', 'Downloads', 'save played songs cache', Icons.download_rounded, () => const DownloadSettingsScreen()),
+  _Hit('Keep liked songs', 'Downloads', 'favourites smart download', Icons.download_rounded, () => const DownloadSettingsScreen()),
+  _Hit('Keep my playlists', 'Downloads', 'smart download offline', Icons.download_rounded, () => const DownloadSettingsScreen()),
+  _Hit('Download over Wi-Fi only', 'Downloads', 'network mobile data wifi', Icons.download_rounded, () => const DownloadSettingsScreen()),
+  _Hit('Big downloads only on charger', 'Downloads', 'battery charging power', Icons.download_rounded, () => const DownloadSettingsScreen()),
+  _Hit('Keep long downloads running', 'Downloads', 'background battery optimisation restriction', Icons.download_rounded, () => const DownloadSettingsScreen()),
+  _Hit('Remove songs not played in 60 days', 'Downloads', 'cleanup old delete automatic', Icons.download_rounded, () => const DownloadSettingsScreen()),
+  _Hit('Download quality', 'Downloads', 'bitrate size kbps', Icons.download_rounded, () => const DownloadSettingsScreen()),
+  _Hit('Ask before downloading', 'Downloads', 'confirm prompt', Icons.download_rounded, () => const DownloadSettingsScreen()),
+  _Hit('Storage limit', 'Downloads', 'space size gb mb', Icons.download_rounded, () => const DownloadSettingsScreen()),
+  _Hit('Storage', 'Downloads', 'space used cache clean up temporary files', Icons.download_rounded, () => const StorageScreen()),
+  _Hit('Delete all downloads', 'Downloads', 'remove clear', Icons.download_rounded, () => const DownloadSettingsScreen()),
+  _Hit('Play when a car or Bluetooth device connects', 'Car and Bluetooth', 'auto play headphones earbuds', Icons.directions_car_rounded, () => const CarSettingsScreen()),
+  _Hit('Pause when it disconnects', 'Car and Bluetooth', 'stop bluetooth', Icons.directions_car_rounded, () => const CarSettingsScreen()),
+  _Hit('Car mode', 'Car and Bluetooth', 'driving large controls', Icons.directions_car_rounded, () => const CarSettingsScreen()),
+  _Hit('Invite friends', 'Connect', 'referral code link share', Icons.group_add_rounded, () => const InviteScreen()),
+  _Hit('Listening history', 'Activity', 'recent played songs', Icons.history_rounded, () => const HistoryScreen()),
+  _Hit('Listening stats', 'Activity', 'time favourite top', Icons.bar_chart_rounded, () => const StatsScreen()),
+  _Hit('Clear listening history', 'Privacy and data', 'delete stats taste', Icons.shield_rounded, () => const PrivacySettingsScreen()),
+  _Hit('Clear search history', 'Privacy and data', 'recent searches', Icons.shield_rounded, () => const PrivacySettingsScreen()),
+  _Hit('Privacy policy', 'Privacy and data', 'terms copyright legal', Icons.shield_rounded, () => const PrivacySettingsScreen()),
+  _Hit('Terms of use', 'Privacy and data', 'legal policy', Icons.shield_rounded, () => const PrivacySettingsScreen()),
+  _Hit('Copyright policy', 'Privacy and data', 'legal dmca', Icons.shield_rounded, () => const PrivacySettingsScreen()),
+  _Hit('About Zunely', 'App', 'developer credits contact version', Icons.info_rounded, () => const AboutScreen()),
+];
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -22,6 +76,21 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   String version = '';
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  List<_Hit> _hits(String q) {
+    final words = q.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    return [
+      for (final h in _index)
+        if (words.every((w) => '${h.title} ${h.where} ${h.words}'.toLowerCase().contains(w))) h,
+    ];
+  }
 
   @override
   void initState() {
@@ -37,7 +106,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final info = await UpdateService.check(fresh: true);
     if (!mounted) return;
     if (info == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("You're on the latest version.")));
+      ScaffoldMessenger.of(context).toast(const SnackBar(content: Text("You're on the latest version.")));
     } else {
       showUpdateDialog(context, info);
     }
@@ -115,7 +184,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   SettingsNavRow(icon: Icons.info_rounded, title: 'About Zunely', subtitle: 'Developer, credits and contact', onTap: () => _go(const AboutScreen())),
                 ]),
               ];
+              final query = _search.text.trim();
+              final field = Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: TextField(
+                  controller: _search,
+                  onChanged: (_) => setState(() {}),
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: 'Search settings',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: query.isEmpty
+                        ? null
+                        : IconButton(
+                            onPressed: () => setState(_search.clear),
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                  ),
+                ),
+              );
+              if (query.isNotEmpty) {
+                final hits = _hits(query);
+                return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 40), children: [
+                  field,
+                  if (hits.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text('Nothing matches "$query".', textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
+                    )
+                  else
+                    SettingsGroup(children: [
+                      for (final h in hits) SettingsNavRow(icon: h.icon, title: h.title, subtitle: h.where, onTap: () => _go(h.page())),
+                    ]),
+                ]);
+              }
               return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 40), children: [
+                field,
                 for (var i = 0; i < groups.length; i++) EnterStagger(index: i, child: groups[i]),
               ]);
             },

@@ -2,13 +2,15 @@ import 'package:flutter/material.dart';
 import '../models/track.dart';
 import '../services/download_service.dart';
 import '../services/settings_service.dart';
+import 'background_access.dart';
+import 'toast.dart';
 
 Future<void> downloadMany(BuildContext context, List<Track> tracks) async {
   final ds = DownloadService.i;
   final todo = [for (final t in tracks) if (ds.canDownload(t) && !ds.isDownloaded(t.id)) t];
   final messenger = ScaffoldMessenger.of(context);
   if (todo.isEmpty) {
-    messenger.showSnackBar(const SnackBar(content: Text('Already downloaded')));
+    messenger.toast(const SnackBar(content: Text('Already downloaded')));
     return;
   }
   final s = SettingsService.i;
@@ -76,5 +78,6 @@ Future<void> downloadMany(BuildContext context, List<Track> tracks) async {
     if (ok != true) return;
   }
   ds.enqueue(todo);
-  messenger.showSnackBar(SnackBar(content: Text('Added ${todo.length} ${todo.length == 1 ? 'song' : 'songs'} to downloads')));
+  messenger.toast(SnackBar(content: Text('Added ${todo.length} ${todo.length == 1 ? 'song' : 'songs'} to downloads')));
+  if (context.mounted) await BackgroundAccess.askForBigBatch(context, todo.length);
 }

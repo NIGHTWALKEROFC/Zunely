@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import '../models/collab.dart';
 import '../services/collab_service.dart';
 import '../services/share_service.dart';
+import 'collab_help.dart';
+import 'toast.dart';
 
 String _kindName(InviteKind k) => switch (k) {
       InviteKind.once => 'One-time link',
@@ -57,7 +59,7 @@ class _InviteSheetState extends State<_InviteSheet> {
       final i = await CollabService.i.createInvite(widget.collab.id, kind);
       if (mounted) setState(() => _info = i);
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not create the link. Try again.')));
+      if (mounted) ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('Could not create the link. Try again.')));
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -113,7 +115,7 @@ class _InviteSheetState extends State<_InviteSheet> {
                     IconButton.filledTonal(
                       onPressed: () async {
                         await Clipboard.setData(ClipboardData(text: url));
-                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied')));
+                        if (context.mounted) ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('Link copied')));
                       },
                       icon: const Icon(Icons.copy_rounded),
                     ),
@@ -139,6 +141,14 @@ class _InviteSheetState extends State<_InviteSheet> {
                 onTap: () => _make(k),
               ),
           ],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => showCollabHelp(context),
+              icon: const Icon(Icons.help_outline_rounded, size: 20),
+              label: const Text('Need help?'),
+            ),
+          ),
         ]),
       ),
     );

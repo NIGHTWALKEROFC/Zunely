@@ -5,6 +5,7 @@ import '../services/settings_service.dart';
 import '../services/user_service.dart';
 import 'track_actions.dart';
 import 'common.dart';
+import 'toast.dart';
 
 void showSpeedSheet(BuildContext context) {
   const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
@@ -112,7 +113,7 @@ void showQueueSheet(BuildContext context) {
                     final name = await askName(sheet, title: 'Save queue as playlist');
                     if (name == null) return;
                     await UserService.createPlaylistWith(name, ps.queue);
-                    messenger.showSnackBar(SnackBar(content: Text('Saved $name')));
+                    messenger.toast(SnackBar(content: Text('Saved $name')));
                   },
                   child: const Text('Save as playlist'),
                 ),

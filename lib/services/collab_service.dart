@@ -25,7 +25,6 @@ class CollabService extends ChangeNotifier {
   static final i = CollabService._();
 
   static const maxTracks = 300;
-  static const maxMembers = 20;
   static const _chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
   final Map<String, Collab> items = {};

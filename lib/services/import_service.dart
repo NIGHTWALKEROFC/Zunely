@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import '../models/track.dart';
 import 'music_api.dart';
+import 'track_match.dart';
 import 'ranking.dart';
 import 'saavn_api.dart';
 import 'youtube_service.dart';
@@ -14,6 +15,8 @@ class ImportResult {
   final int total;
   final String source;
   const ImportResult(this.name, this.tracks, this.total, this.source);
+
+  int get missing => tracks.where((t) => t.unavailable).length;
 }
 
 class ImportException implements Exception {
@@ -159,9 +162,8 @@ class ImportService {
     onProgress(0, 0);
     final viaMusic = await YtMusicService.playlist(listId);
     if (viaMusic != null && viaMusic.tracks.isNotEmpty) {
-      final list = Ranking.dedupe(viaMusic.tracks);
-      onProgress(list.length, list.length);
-      return ImportResult(viaMusic.name, list, viaMusic.tracks.length, 'YouTube Music');
+      final name = await _ytName(listId, viaMusic.name);
+      return _settleYoutube(name, Ranking.dedupe(viaMusic.tracks), onProgress, 'YouTube Music');
     }
     final yt = YoutubeExplode();
     try {
@@ -179,8 +181,7 @@ class ImportService {
         }
       } catch (_) {}
       if (tracks.isNotEmpty) {
-        onProgress(tracks.length, tracks.length);
-        return ImportResult(name, Ranking.dedupe(tracks), tracks.length, 'YouTube');
+        return _settleYoutube(await _ytName(listId, name), Ranking.dedupe(tracks), onProgress, 'YouTube');
       }
     } finally {
       yt.close();
@@ -211,9 +212,9 @@ class ImportService {
             ));
           }
           if (tracks.isNotEmpty) {
-            final name = '${_find(data, 'microformatDataRenderer') is Map ? (_find(data, 'microformatDataRenderer') as Map)['title'] : 'Imported playlist'}';
-            onProgress(tracks.length, tracks.length);
-            return ImportResult(name, Ranking.dedupe(tracks), tracks.length, 'YouTube');
+            final micro = _find(data, 'microformatDataRenderer');
+            final name = await _ytName(listId, micro is Map ? '${micro['title'] ?? ''}' : '');
+            return _settleYoutube(name, Ranking.dedupe(tracks), onProgress, 'YouTube');
           }
         } catch (_) {}
       }
@@ -249,14 +250,20 @@ class ImportService {
     if (list is! List || list.isEmpty) throw const ImportException('No songs found. Make sure the playlist is public, not private.');
     final entity = _find(json, 'entity');
     final wanted = <MapEntry<String, String>>[];
+    var embedName = entity is Map ? '${entity['name'] ?? entity['title'] ?? ''}'.trim() : '';
+    if (embedName.isEmpty) {
+      final oe = await _page('https://open.spotify.com/oembed?url=${Uri.encodeComponent('https://open.spotify.com/$kind/$id')}');
+      try {
+        embedName = oe == null ? '' : '${(jsonDecode(oe) as Map)['title'] ?? ''}'.trim();
+      } catch (_) {}
+    }
     for (final t in list) {
       if (t is! Map) continue;
       final title = '${t['title'] ?? t['name'] ?? ''}'.trim();
       final artist = '${t['subtitle'] ?? t['artists'] ?? ''}'.replaceAll('\u00a0', ' ').trim();
       if (title.isNotEmpty) wanted.add(MapEntry(title, artist));
     }
-    final name = entity is Map ? '${entity['name'] ?? entity['title'] ?? 'Imported playlist'}' : 'Imported playlist';
-    return _match(name, wanted, onProgress, 'Spotify');
+    return _match(embedName.isEmpty ? 'Imported playlist' : embedName, wanted, onProgress, 'Spotify');
   }
 
   static Future<ImportResult> _saavn(String link, ImportProgress onProgress) async {
@@ -341,49 +348,96 @@ class ImportService {
     return _match(name, wanted, onProgress, 'Apple Music');
   }
 
-  static Future<ImportResult> _match(
-      String name, List<MapEntry<String, String>> wanted, ImportProgress onProgress, String source) async {
-    final found = <Track>[];
+  static String _unescape(String v) => v
+      .replaceAll('&amp;', '&')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .trim();
+
+  static bool _generic(String n) => n.trim().isEmpty || n.trim().toLowerCase() == 'imported playlist';
+
+  static Future<String> _ytName(String listId, String current) async {
+    if (!_generic(current)) return current.trim();
+    final yt = YoutubeExplode();
+    try {
+      final t = (await yt.playlists.get(PlaylistId(listId)).timeout(const Duration(seconds: 12))).title.trim();
+      if (t.isNotEmpty) return t;
+    } catch (_) {
+    } finally {
+      yt.close();
+    }
+    final html = await _page('https://www.youtube.com/playlist?list=$listId', headers: {'Cookie': 'CONSENT=YES+1'});
+    final m = html == null ? null : RegExp(r'<meta property="og:title" content="([^"]+)"').firstMatch(html);
+    final og = m == null ? '' : _unescape(m.group(1)!);
+    if (og.isNotEmpty) return og;
+    final t = html == null ? null : RegExp(r'<title>([^<]+)</title>').firstMatch(html);
+    final title = t == null ? '' : _unescape(t.group(1)!).replaceAll(RegExp(r'\s*-\s*YouTube$'), '');
+    return title.isEmpty ? 'Imported playlist' : title;
+  }
+
+  static Future<ImportResult> _settleYoutube(String name, List<Track> tracks, ImportProgress onProgress, String source) =>
+      _settle(name, [for (final t in tracks) (title: t.title, artist: t.artist, art: t.art, own: t)], onProgress, source);
+
+  static Future<bool> _plays(Track t) async {
+    if (!t.id.startsWith('yt:')) return true;
+    try {
+      await YoutubeService.resolve(t.id.substring(3)).timeout(const Duration(seconds: 8));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Track _placeholder(String title, String artist, String art) => Track(
+        id: 'na:${title.hashCode.abs()}_${artist.hashCode.abs()}',
+        title: title,
+        artist: artist.isEmpty ? 'Unknown artist' : artist,
+        art: art,
+        url: '',
+        source: 'Unavailable',
+        seconds: 0,
+        unavailable: true,
+      );
+
+  static Future<Track> _settleOne(String title, String artist, String art, Track? own) async {
+    final query = '$title $artist';
+    try {
+      final saavn = await SaavnApi.search(query, n: 10).timeout(const Duration(seconds: 8));
+      final hit = TrackMatch.best(title, artist, saavn);
+      if (hit != null) return hit;
+    } catch (_) {}
+    if (own != null) {
+      if (await _plays(own)) return own;
+      return _placeholder(title, artist, art);
+    }
+    try {
+      final wide = await MusicApi.search(query).timeout(const Duration(seconds: 14));
+      final hit = TrackMatch.best(title, artist, wide);
+      if (hit != null && await _plays(hit)) return hit;
+    } catch (_) {}
+    return _placeholder(title, artist, art);
+  }
+
+  static Future<ImportResult> _settle(
+      String name, List<({String title, String artist, String art, Track? own})> wants, ImportProgress onProgress, String source) async {
+    final out = <Track>[];
     var done = 0;
-    for (var i = 0; i < wanted.length; i += 4) {
-      final chunk = wanted.skip(i).take(4).toList();
-      final results = await Future.wait([
-        for (final w in chunk)
-          MusicApi.search('${w.key} ${w.value}').timeout(const Duration(seconds: 20), onTimeout: () => <Track>[])
-      ]);
-      for (var k = 0; k < chunk.length; k++) {
-        final pick = _best(chunk[k].key, chunk[k].value, results[k]);
-        if (pick != null) found.add(pick);
-      }
+    for (var i = 0; i < wants.length; i += 5) {
+      final chunk = wants.skip(i).take(5).toList();
+      final got = await Future.wait([for (final w in chunk) _settleOne(w.title, w.artist, w.art, w.own)]);
+      out.addAll(got);
       done += chunk.length;
-      onProgress(done, wanted.length);
+      onProgress(done, wants.length);
     }
-    if (found.isEmpty) throw const ImportException('Could not match any songs from this playlist.');
-    return ImportResult(name, Ranking.dedupe(found), wanted.length, source);
+    final seen = <String>{};
+    final list = [for (final t in out) if (seen.add(t.unavailable ? t.id : Ranking.key(t))) t];
+    if (list.every((t) => t.unavailable)) throw const ImportException('None of the songs could be found in the available sources.');
+    return ImportResult(name, list, wants.length, source);
   }
 
-  static double _coverage(String title, Track t) {
-    final words = Ranking.baseTitle(title).split(' ').where((w) => w.length > 1).toList();
-    if (words.isEmpty) return 0;
-    final hay = '${Ranking.baseTitle(t.title)} ${Ranking.norm(t.artist)}';
-    final hit = words.where((w) => Ranking.close(w, hay)).length;
-    return hit / words.length;
-  }
-
-  static Track? _best(String title, String artist, List<Track> results) {
-    if (results.isEmpty) return null;
-    final artistKey = Ranking.norm(Ranking.firstArtist(artist));
-    Track? best;
-    var bestScore = 0.0;
-    for (final t in results.take(8)) {
-      var score = _coverage(title, t);
-      if (artistKey.isNotEmpty && Ranking.norm(t.artist).contains(artistKey)) score += 0.4;
-      if (Ranking.baseTitle(t.title) == Ranking.baseTitle(title)) score += 0.3;
-      if (score > bestScore) {
-        bestScore = score;
-        best = t;
-      }
-    }
-    return bestScore >= 0.7 ? best : null;
-  }
+  static Future<ImportResult> _match(
+      String name, List<MapEntry<String, String>> wanted, ImportProgress onProgress, String source) =>
+      _settle(name, [for (final w in wanted) (title: w.key, artist: w.value, art: '', own: null)], onProgress, source);
 }

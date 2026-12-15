@@ -3,6 +3,7 @@ import '../models/track.dart';
 import '../services/lyrics_service.dart';
 import '../services/player_service.dart';
 import '../services/share_service.dart';
+import '../widgets/album_backdrop.dart';
 import '../widgets/common.dart';
 
 class LyricsScreen extends StatelessWidget {
@@ -93,10 +94,9 @@ class _LyricsPageState extends State<_LyricsPage> {
           ),
         ],
       ),
-      body: Tinted(
+      body: AlbumBackdrop(
         art: t.art,
-        height: height,
-        strength: 0.85,
+        veil: 0.12,
         child: FutureBuilder<Lyrics>(
           future: _f,
           builder: (_, s) {

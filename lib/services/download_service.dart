@@ -33,6 +33,7 @@ class DownloadService extends ChangeNotifier {
   final Set<String> _silent = {};
   int _failed = 0;
   int _finished = 0;
+  final List<String> _doneTitles = [];
   int batchTotal = 0;
   int batchDone = 0;
   bool _stop = false;
@@ -243,7 +244,10 @@ class DownloadService extends ChangeNotifier {
     final silent = cache || smart;
     if (silent) _silent.add(t.id);
     progress[t.id] = 0;
-    if (!silent) notifyListeners();
+    if (!silent) {
+      notifyListeners();
+      _announce(t, force: true, indeterminate: true);
+    }
     final client = http.Client();
     _current = client;
     String? path;
@@ -262,6 +266,8 @@ class DownloadService extends ChangeNotifier {
         if (total > 0) {
           progress[t.id] = got / total;
           if (!silent) _announce(t);
+        } else if (!silent) {
+          _announce(t, indeterminate: true);
         }
       }
       await sink.close();
@@ -289,12 +295,14 @@ class DownloadService extends ChangeNotifier {
     }
   }
 
-  void _announce(Track t) {
+  void _announce(Track t, {bool force = false, bool indeterminate = false}) {
     final position = (batchDone + 1).clamp(1, batchTotal == 0 ? 1 : batchTotal);
     DownloadNotifier.progress(
       title: batchTotal > 1 ? 'Downloading $position of $batchTotal' : 'Downloading',
       body: '${t.title} - ${t.artist}',
-      fraction: batchTotal > 0 ? batchProgress : (progress[t.id] ?? 0),
+      fraction: batchTotal > 1 ? batchProgress : (progress[t.id] ?? 0),
+      indeterminate: indeterminate,
+      force: force,
     );
   }
 
@@ -336,6 +344,7 @@ class DownloadService extends ChangeNotifier {
     _current?.close();
     _failed = 0;
     _finished = 0;
+    _doneTitles.clear();
     DownloadNotifier.cancel();
     notifyListeners();
   }
@@ -396,8 +405,10 @@ class DownloadService extends ChangeNotifier {
       try {
         if (_manual.isNotEmpty) {
           manual = true;
-          await download(_manual.removeAt(0));
+          final item = _manual.removeAt(0);
+          await download(item);
           _finished++;
+          _doneTitles.add('${item.title} - ${item.artist}');
         } else if (_smartQueue.isNotEmpty) {
           await download(_smartQueue.removeAt(0), smart: true);
         } else {
@@ -410,11 +421,12 @@ class DownloadService extends ChangeNotifier {
       notifyListeners();
     }
     if (_manual.isEmpty && progress.isEmpty) {
-      if (!_stop && (_finished > 0 || _failed > 0)) DownloadNotifier.finish(done: _finished, failed: _failed);
+      if (!_stop && (_finished > 0 || _failed > 0)) DownloadNotifier.finish(titles: List.of(_doneTitles), failed: _failed);
       batchTotal = 0;
       batchDone = 0;
       _finished = 0;
       _failed = 0;
+      _doneTitles.clear();
     }
     _stop = false;
     _working = false;

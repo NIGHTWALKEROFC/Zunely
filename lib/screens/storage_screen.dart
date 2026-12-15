@@ -5,6 +5,7 @@ import '../services/download_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/keycap.dart';
 import '../widgets/settings_parts.dart';
+import '../widgets/toast.dart';
 
 class StorageScreen extends StatefulWidget {
   const StorageScreen({super.key});
@@ -112,7 +113,7 @@ class _StorageScreenState extends State<StorageScreen> {
                 await ds.clearKind('smart');
                 await ds.cleanupStale();
                 await _clearTemp();
-                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cleaned up')));
+                if (context.mounted) ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('Cleaned up')));
               },
               child: const Text('Clean up everything safe to remove'),
             ),

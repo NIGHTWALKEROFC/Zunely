@@ -9,69 +9,13 @@ import '../services/player_service.dart';
 import '../services/user_service.dart';
 import '../theme/app_theme.dart';
 import 'keycap.dart';
+import 'toast.dart';
 import 'track_actions.dart';
 
 String fmt(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 
 TextStyle mono(BuildContext c, {double size = 12}) =>
     monoStyle(size: size, color: Theme.of(c).colorScheme.onSurfaceVariant);
-
-final Map<String, Color> _tints = {};
-
-Future<Color?> tintOf(String url) async {
-  if (url.isEmpty) return null;
-  final hit = _tints[url];
-  if (hit != null) return hit;
-  try {
-    final s = await ColorScheme.fromImageProvider(
-      provider: ResizeImage(NetworkImage(url), width: 96),
-      brightness: Brightness.dark,
-    ).timeout(const Duration(seconds: 8));
-    _tints[url] = s.primary;
-    return s.primary;
-  } catch (_) {
-    return null;
-  }
-}
-
-class Tinted extends StatelessWidget {
-  final String art;
-  final Widget child;
-  final double strength;
-  final double height;
-  const Tinted({super.key, required this.art, required this.child, this.strength = 0.55, this.height = 420});
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = Theme.of(context).scaffoldBackgroundColor;
-    final fallback = Theme.of(context).colorScheme.primary;
-    return FutureBuilder<Color?>(
-      future: tintOf(art),
-      builder: (_, s) {
-        final c = s.data ?? fallback;
-        return Stack(fit: StackFit.expand, children: [
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: height,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 500),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [c.withOpacity(Theme.of(context).brightness == Brightness.dark ? strength : strength * 0.55), bg],
-                ),
-              ),
-            ),
-          ),
-          child,
-        ]);
-      },
-    );
-  }
-}
 
 class Cover extends StatelessWidget {
   final String url;
@@ -166,6 +110,10 @@ class TrackTile extends StatelessWidget {
           child: Pressable(
             onTap: () {
               onPlayed?.call();
+              if (track.unavailable) {
+                ScaffoldMessenger.of(context).toast(SnackBar(content: Text('${track.title} is not available right now.')));
+                return;
+              }
               PlayerService.i.play(list, index);
             },
             onLongPress: () => showTrackActions(context, track, onRemove: onRemove),
@@ -180,7 +128,9 @@ class TrackTile extends StatelessWidget {
                 border: Border.all(color: playing ? cs.primary : Colors.transparent),
                 boxShadow: playing ? sonic.deck : const [],
               ),
-              child: Row(children: [
+              child: Opacity(
+                opacity: track.unavailable ? 0.55 : 1,
+                child: Row(children: [
                 if (numbered)
                   SizedBox(
                     width: 30,
@@ -205,19 +155,20 @@ class TrackTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: playing ? cs.primary : null)),
                     const SizedBox(height: 3),
-                    Text(track.artist,
+                    Text(track.unavailable ? '${track.artist}  -  Unavailable' : track.artist,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                        style: TextStyle(fontSize: 13, color: track.unavailable ? cs.error : cs.onSurfaceVariant)),
                   ]),
                 ),
-                LikeButton(track),
+                if (!track.unavailable) LikeButton(track),
                 IconButton(
                   iconSize: 22,
                   onPressed: () => showTrackActions(context, track, onRemove: onRemove),
                   icon: Icon(Icons.more_vert_rounded, color: cs.onSurfaceVariant),
                 ),
               ]),
+              ),
             ),
           ),
         );

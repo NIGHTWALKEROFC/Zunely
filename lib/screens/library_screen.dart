@@ -24,6 +24,7 @@ import 'import_screen.dart';
 import 'playlist_builder_screen.dart';
 import 'playlist_screen.dart';
 import 'smart_playlists_screen.dart';
+import '../widgets/toast.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -109,7 +110,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 final id = await CollabService.i.create(name, const []);
                 if (mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => CollabScreen(id: id)));
               } catch (_) {
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not create it. Try again.')));
+                if (mounted) ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('Could not create it. Try again.')));
               }
             },
           ),
@@ -149,7 +150,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final messenger = ScaffoldMessenger.of(context);
     await UserService.deletePlaylist(p.id);
     messenger.clearSnackBars();
-    messenger.showSnackBar(SnackBar(
+    messenger.toast(SnackBar(
       content: Text('Deleted ${p.name}'),
       duration: const Duration(seconds: 6),
       action: SnackBarAction(label: 'Undo', onPressed: () => UserService.restorePlaylist(p)),

@@ -7,6 +7,7 @@ class Track {
   final String source;
   final int seconds;
   final String dl;
+  final bool unavailable;
 
   const Track({
     required this.id,
@@ -17,6 +18,7 @@ class Track {
     required this.source,
     required this.seconds,
     this.dl = '',
+    this.unavailable = false,
   });
 
   Track copyWith({String? title, String? artist, String? art}) => Track(
@@ -28,6 +30,7 @@ class Track {
         source: source,
         seconds: seconds,
         dl: dl,
+        unavailable: unavailable,
       );
 
   Track withArt(String url) => Track(
@@ -39,6 +42,7 @@ class Track {
         source: source,
         seconds: seconds,
         dl: dl,
+        unavailable: unavailable,
       );
 
   Map<String, dynamic> toMap() => {
@@ -50,6 +54,7 @@ class Track {
         'source': source,
         'seconds': seconds,
         'dl': dl,
+        if (unavailable) 'na': true,
       };
 
   factory Track.fromMap(Map<String, dynamic> m) => Track(
@@ -59,8 +64,9 @@ class Track {
         art: '${m['art'] ?? ''}',
         url: '${m['url'] ?? ''}',
         source: '${m['source'] ?? ''}',
-        seconds: (m['seconds'] ?? 0) as int,
+        seconds: ((m['seconds'] ?? 0) as num).toInt(),
         dl: '${m['dl'] ?? ''}',
+        unavailable: m['na'] == true,
       );
 }
 

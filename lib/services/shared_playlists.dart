@@ -6,6 +6,7 @@ import '../models/playlist.dart';
 import '../models/track.dart';
 import '../screens/collection_screen.dart';
 import 'share_service.dart';
+import '../widgets/toast.dart';
 
 class SharedPlaylists {
   static CollectionReference<Map<String, dynamic>> get _col => FirebaseFirestore.instance.collection('shared');
@@ -51,7 +52,7 @@ class SharedPlaylists {
     final nav = Navigator.of(context);
     final data = await fetch(id);
     if (data == null || data.tracks.isEmpty) {
-      messenger.showSnackBar(const SnackBar(content: Text('This playlist link is not valid anymore.')));
+      messenger.toast(const SnackBar(content: Text('This playlist link is not valid anymore.')));
       return;
     }
     nav.push(MaterialPageRoute(
@@ -62,16 +63,16 @@ class SharedPlaylists {
   static Future<void> share(BuildContext context, Playlist p) async {
     final messenger = ScaffoldMessenger.of(context);
     if (p.tracks.isEmpty) {
-      messenger.showSnackBar(const SnackBar(content: Text('Add some songs first.')));
+      messenger.toast(const SnackBar(content: Text('Add some songs first.')));
       return;
     }
-    messenger.showSnackBar(const SnackBar(content: Text('Creating link...')));
+    messenger.toast(const SnackBar(content: Text('Creating link...')));
     String? id;
     try {
       id = await publish(p);
     } catch (_) {}
     if (id == null) {
-      messenger.showSnackBar(const SnackBar(content: Text('Could not share this playlist. Try again.')));
+      messenger.toast(const SnackBar(content: Text('Could not share this playlist. Try again.')));
       return;
     }
     await ShareService.shareText(

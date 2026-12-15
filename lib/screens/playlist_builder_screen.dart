@@ -3,6 +3,7 @@ import '../core/catalog.dart';
 import '../services/playlist_builder.dart';
 import '../services/user_service.dart';
 import 'playlist_screen.dart';
+import '../widgets/toast.dart';
 
 class PlaylistBuilderScreen extends StatefulWidget {
   final String? targetId;
@@ -40,7 +41,7 @@ class _PlaylistBuilderScreenState extends State<PlaylistBuilderScreen> {
 
   Future<void> _build() async {
     if (_languages.isEmpty && _artists.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pick at least one language or artist')));
+      ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('Pick at least one language or artist')));
       return;
     }
     setState(() => _busy = true);
@@ -58,13 +59,13 @@ class _PlaylistBuilderScreenState extends State<PlaylistBuilderScreen> {
     if (!mounted) return;
     if (tracks.isEmpty) {
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not find songs for that mix. Try other picks.')));
+      ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('Could not find songs for that mix. Try other picks.')));
       return;
     }
     if (target != null) {
       final n = await UserService.addTracksToPlaylist(target, tracks);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Added $n songs')));
+      ScaffoldMessenger.of(context).toast(SnackBar(content: Text('Added $n songs')));
       Navigator.pop(context);
       return;
     }

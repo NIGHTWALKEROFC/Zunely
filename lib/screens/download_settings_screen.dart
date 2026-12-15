@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/download_service.dart';
 import '../services/settings_service.dart';
+import '../widgets/background_access.dart';
 import '../widgets/choice_sheet.dart';
 import '../widgets/settings_parts.dart';
 import 'downloads_screen.dart';
@@ -50,6 +51,7 @@ class DownloadSettingsScreen extends StatelessWidget {
           SettingsGroup(title: 'Battery and cleanup', children: [
             SettingsSwitch('Big downloads only on charger', s.chargerOnly, s.setChargerOnly,
                 hint: 'Batches of 10 or more songs wait until the phone is charging'),
+            const BackgroundAccessRow(),
             SettingsSwitch('Remove songs I have not played in 60 days', s.smartCleanup, s.setSmartCleanup,
                 hint: 'Checked once a day. Liked songs and playlist songs stay when kept above'),
           ]),

@@ -209,7 +209,7 @@ class YtMusicService {
   static Future<({String name, List<Track> tracks})?> playlist(String id, {int limit = 500}) async {
     final first = await _post('browse', {'browseId': id.startsWith('VL') ? id : 'VL$id'});
     if (first == null) return null;
-    var name = '${_nav(first, ['header', 'musicDetailHeaderRenderer', 'title', 'runs', 0, 'text']) ?? _nav(first, ['header', 'musicEditablePlaylistDetailHeaderRenderer', 'header', 'musicDetailHeaderRenderer', 'title', 'runs', 0, 'text']) ?? _nav(first, ['header', 'musicResponsiveHeaderRenderer', 'title', 'runs', 0, 'text']) ?? ''}'.trim();
+    var name = '${_nav(first, ['header', 'musicDetailHeaderRenderer', 'title', 'runs', 0, 'text']) ?? _nav(first, ['header', 'musicEditablePlaylistDetailHeaderRenderer', 'header', 'musicDetailHeaderRenderer', 'title', 'runs', 0, 'text']) ?? _nav(first, ['header', 'musicResponsiveHeaderRenderer', 'title', 'runs', 0, 'text']) ?? _nav(first, ['contents', 'twoColumnBrowseResultsRenderer', 'tabs', 0, 'tabRenderer', 'content', 'sectionListRenderer', 'contents', 0, 'musicResponsiveHeaderRenderer', 'title', 'runs', 0, 'text']) ?? _nav(first, ['microformat', 'microformatDataRenderer', 'title']) ?? ''}'.trim();
     if (name.isEmpty || name == 'null') name = 'Imported playlist';
     final out = <Track>[];
     final seen = <String>{};

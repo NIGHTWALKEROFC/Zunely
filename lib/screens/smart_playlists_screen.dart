@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/smart_playlists.dart';
 import '../services/user_service.dart';
 import 'playlist_screen.dart';
+import '../widgets/toast.dart';
 
 const _fields = {
   'artist': 'Artist',
@@ -34,7 +35,7 @@ class SmartPlaylistsScreen extends StatelessWidget {
     final nav = Navigator.of(context);
     final id = await SmartPlaylists.save(spec);
     if (id == null) {
-      messenger.showSnackBar(const SnackBar(content: Text('Play and like a few songs first, then try again.')));
+      messenger.toast(const SnackBar(content: Text('Play and like a few songs first, then try again.')));
       return;
     }
     nav.push(MaterialPageRoute(builder: (_) => PlaylistScreen(id: id)));
@@ -186,11 +187,11 @@ class _SmartEditorScreenState extends State<SmartEditorScreen> {
   Future<void> _save() async {
     final name = _name.text.trim();
     if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Give your playlist a name')));
+      ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('Give your playlist a name')));
       return;
     }
     if (spec.sources.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pick where songs should come from')));
+      ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('Pick where songs should come from')));
       return;
     }
     spec.name = name;
@@ -199,7 +200,7 @@ class _SmartEditorScreenState extends State<SmartEditorScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (id == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No songs match these rules yet')));
+      ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('No songs match these rules yet')));
       return;
     }
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => PlaylistScreen(id: id)));

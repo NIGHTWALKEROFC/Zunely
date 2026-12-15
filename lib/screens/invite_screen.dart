@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import '../services/referral_service.dart';
 import '../services/share_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/invite_help.dart';
 import '../widgets/keycap.dart';
+import '../widgets/toast.dart';
 
 class InviteScreen extends StatefulWidget {
   const InviteScreen({super.key});
@@ -48,7 +50,7 @@ class _InviteScreenState extends State<InviteScreen> {
     final ok = await ReferralService.redeem(_entry.text);
     if (!mounted) return;
     setState(() => _busy = false);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? 'Code accepted. Thanks!' : 'That code could not be used.')));
+    ScaffoldMessenger.of(context).toast(SnackBar(content: Text(ok ? 'Code accepted. Thanks!' : 'That code could not be used.')));
     if (ok) _entry.clear();
   }
 
@@ -58,7 +60,10 @@ class _InviteScreenState extends State<InviteScreen> {
     final sonic = Sonic.of(context);
     final code = _code;
     return Scaffold(
-      appBar: AppBar(title: const Text('Invite friends')),
+      appBar: AppBar(
+        title: const Text('Invite friends'),
+        actions: [IconButton(tooltip: 'How it works', onPressed: () => showInviteHelp(context), icon: const Icon(Icons.help_outline_rounded))],
+      ),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 40), children: [
         EnterStagger(
           index: 0,
@@ -71,7 +76,17 @@ class _InviteScreenState extends State<InviteScreen> {
               boxShadow: sonic.deck,
             ),
             child: _failed
-                ? Text('Could not load your invite code. Check your connection.', style: TextStyle(color: cs.error))
+                ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Could not load your invite code.', style: TextStyle(color: cs.error, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 12),
+                    OutlinedButton(
+                      onPressed: () {
+                        setState(() => _failed = false);
+                        _load();
+                      },
+                      child: const Text('Try again'),
+                    ),
+                  ])
                 : code == null
                     ? const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator()))
                     : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -96,7 +111,7 @@ class _InviteScreenState extends State<InviteScreen> {
                             radius: 16,
                             onTap: () async {
                               await Clipboard.setData(ClipboardData(text: ReferralService.link(code)));
-                              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied')));
+                              if (context.mounted) ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('Link copied')));
                             },
                             child: const Icon(Icons.copy_rounded),
                           ),

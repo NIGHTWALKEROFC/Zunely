@@ -356,6 +356,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 loader: () => MusicApi.trending(),
               ),
             if (_show('Trending'))
+              for (final g in genres.take(3))
+                TrackRow(
+                  key: ValueKey('trend-$g-${languages.join(',')}'),
+                  title: 'Trending in $g',
+                  subtitle: 'Top songs from a genre you picked',
+                  loader: () => MusicApi.genreTrending(g, languages),
+                ),
+            if (_show('Trending'))
               for (final l in languages.take(2))
                 TrackRow(
                   key: ValueKey('lang-$l'),
@@ -366,6 +374,17 @@ class _HomeScreenState extends State<HomeScreen> {
               CollectionRow(
                 title: 'New releases',
                 loader: () => SaavnApi.home().then((h) => h.albums),
+              ),
+            if (_show('New'))
+              TrackRow(
+                title: 'New songs',
+                subtitle: 'Fresh from the latest albums',
+                loader: () => MusicApi.newSongs(),
+              ),
+            if (_show('New'))
+              CollectionRow(
+                title: 'New playlists',
+                loader: () => SaavnApi.home().then((h) => h.playlists),
               ),
             if (_show('Charts'))
               CollectionRow(

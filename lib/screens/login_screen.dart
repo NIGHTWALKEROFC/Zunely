@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/keycap.dart';
 import '../widgets/logo.dart';
 import 'legal_screen.dart';
+import '../widgets/toast.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -57,7 +58,7 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
       await AuthService.signInWithGoogle();
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not sign in. Check your connection and try again.')));
+        ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('Could not sign in. Check your connection and try again.')));
       }
     }
     if (mounted) setState(() => busy = false);

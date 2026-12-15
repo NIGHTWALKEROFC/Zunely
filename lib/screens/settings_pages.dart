@@ -14,6 +14,7 @@ import 'car_screen.dart';
 import 'equalizer_screen.dart';
 import 'legal_screen.dart';
 import 'onboarding_screen.dart';
+import '../widgets/toast.dart';
 
 Future<bool?> _confirm(BuildContext context, String title, String body, String action) => showDialog<bool>(
       context: context,
@@ -27,7 +28,7 @@ Future<bool?> _confirm(BuildContext context, String title, String body, String a
       ),
     );
 
-void _snack(BuildContext context, String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+void _snack(BuildContext context, String text) => ScaffoldMessenger.of(context).toast(SnackBar(content: Text(text)));
 
 class AccountSettingsScreen extends StatelessWidget {
   const AccountSettingsScreen({super.key});

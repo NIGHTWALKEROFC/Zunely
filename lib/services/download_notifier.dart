@@ -6,7 +6,7 @@ class DownloadNotifier {
   static const _id = 4107;
   static bool _ready = false;
   static bool _foreground = false;
-  static int _lastPercent = -1;
+  static bool _serviceFailed = false;
   static DateTime _lastAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   static AndroidFlutterLocalNotificationsPlugin? get _android =>
@@ -34,7 +34,12 @@ class DownloadNotifier {
     } catch (_) {}
   }
 
-  static AndroidNotificationDetails _details({int? percent, bool ongoing = true, bool indeterminate = false}) =>
+  static AndroidNotificationDetails _details({
+    int percent = 0,
+    bool ongoing = true,
+    bool indeterminate = false,
+    StyleInformation? style,
+  }) =>
       AndroidNotificationDetails(
         _channel,
         'Downloads',
@@ -47,35 +52,44 @@ class DownloadNotifier {
         autoCancel: !ongoing,
         playSound: false,
         enableVibration: false,
-        category: AndroidNotificationCategory.progress,
+        category: ongoing ? AndroidNotificationCategory.progress : AndroidNotificationCategory.status,
         showProgress: ongoing,
         maxProgress: 100,
-        progress: percent ?? 0,
+        progress: percent,
         indeterminate: indeterminate,
+        styleInformation: style,
       );
 
-  static Future<void> progress({required String title, required String body, required double fraction}) async {
+  static Future<void> progress({
+    required String title,
+    required String body,
+    required double fraction,
+    bool indeterminate = false,
+    bool force = false,
+  }) async {
     await init();
-    final percent = (fraction * 100).clamp(0, 100).round();
     final now = DateTime.now();
-    if (_foreground && percent == _lastPercent && now.difference(_lastAt).inMilliseconds < 1500) return;
-    if (_foreground && now.difference(_lastAt).inMilliseconds < 700 && percent - _lastPercent < 3 && percent != 100) return;
-    _lastPercent = percent;
+    if (!force && now.difference(_lastAt) < const Duration(milliseconds: 450)) return;
     _lastAt = now;
-    final details = NotificationDetails(android: _details(percent: percent));
-    try {
-      if (!_foreground) {
+    final percent = (fraction * 100).clamp(0, 100).round();
+    final details = _details(percent: percent, indeterminate: indeterminate);
+    if (!_foreground && !_serviceFailed) {
+      try {
         await _android?.startForegroundService(
           _id,
           title,
           body,
-          notificationDetails: _details(percent: percent),
+          notificationDetails: details,
           foregroundServiceTypes: {AndroidServiceForegroundType.foregroundServiceTypeDataSync},
         );
         _foreground = true;
-      } else {
-        await _plugin.show(_id, title, body, details);
+        return;
+      } catch (_) {
+        _serviceFailed = true;
       }
+    }
+    try {
+      await _plugin.show(_id, title, body, NotificationDetails(android: details));
     } catch (_) {}
   }
 
@@ -90,21 +104,32 @@ class DownloadNotifier {
   static Future<void> _stopService() async {
     if (!_foreground) return;
     _foreground = false;
-    _lastPercent = -1;
     try {
       await _android?.stopForegroundService();
     } catch (_) {}
   }
 
-  static Future<void> finish({required int done, required int failed}) async {
+  static Future<void> finish({required List<String> titles, required int failed}) async {
     await init();
     await _stopService();
-    final title = failed == 0 ? 'Downloads complete' : 'Downloads finished';
-    final body = failed == 0
-        ? '$done ${done == 1 ? 'song' : 'songs'} saved to your phone'
-        : '$done saved, $failed could not be downloaded';
+    final done = titles.length;
+    final String title;
+    final String body;
+    if (done == 1 && failed == 0) {
+      title = 'Downloaded';
+      body = titles.first;
+    } else {
+      title = done == 0 ? 'Download failed' : '$done songs downloaded';
+      final shown = titles.take(3).join('  ·  ');
+      final extra = done > 3 ? '  +${done - 3} more' : '';
+      body = failed == 0 ? '$shown$extra' : '$shown$extra  ($failed failed)';
+    }
+    final lines = titles.take(6).toList();
+    final style = done > 1
+        ? InboxStyleInformation(lines, contentTitle: title, summaryText: 'Available offline in Zunely')
+        : BigTextStyleInformation(done == 1 ? '${titles.first}\nAvailable offline in Zunely' : body, contentTitle: title);
     try {
-      await _plugin.show(_id, title, body, NotificationDetails(android: _details(ongoing: false)));
+      await _plugin.show(_id, title, body, NotificationDetails(android: _details(ongoing: false, style: style)));
     } catch (_) {}
   }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/track.dart';
@@ -22,22 +23,62 @@ class LyricsService {
   static const _agent = 'Zunely/1.0 (https://nightwalker0.blogspot.com)';
   static final Map<String, Lyrics> _cache = {};
 
-  static Future<Lyrics> fetch(Track t) async {
+  static final Map<String, Future<Lyrics>> _pending = {};
+
+  static Future<Lyrics> fetch(Track t) {
     final hit = _cache[t.id];
-    if (hit != null) return hit;
-    Lyrics result = const Lyrics();
+    if (hit != null) return Future.value(hit);
+    return _pending.putIfAbsent(t.id, () => _load(t).whenComplete(() => _pending.remove(t.id)));
+  }
+
+  static void prefetch(Track t) {
+    if (_cache.containsKey(t.id) || t.unavailable) return;
+    fetch(t).catchError((_) => const Lyrics());
+  }
+
+  static Future<Lyrics> _load(Track t) {
     final title = _cleanTitle(t.title);
     final artist = Ranking.firstArtist(t.artist);
-    result = await _lrclibGet(title, artist, t.seconds);
-    if (result.isEmpty) result = await _lrclibSearch('$title $artist');
-    if (result.isEmpty && title != t.title) result = await _lrclibSearch(t.title);
-    if (result.isEmpty && t.id.startsWith('saavn:')) {
-      final text = await SaavnApi.lyrics(t.id.substring(6));
-      if (text.trim().isNotEmpty) result = Lyrics(plain: text.trim());
+    final done = Completer<Lyrics>();
+    Lyrics? plain;
+    Timer? grace;
+    var open = 0;
+
+    void finish(Lyrics l) {
+      if (done.isCompleted) return;
+      grace?.cancel();
+      if (!l.isEmpty) _cache[t.id] = l;
+      done.complete(l);
     }
-    if (result.isEmpty) result = await _ovh(artist, title);
-    if (!result.isEmpty) _cache[t.id] = result;
-    return result;
+
+    void settle() {
+      open--;
+      if (open == 0) finish(plain ?? const Lyrics());
+    }
+
+    void take(Lyrics l) {
+      if (done.isCompleted) return;
+      if (l.synced.isNotEmpty) {
+        finish(l);
+      } else if (!l.isEmpty && plain == null) {
+        plain = l;
+        grace = Timer(const Duration(milliseconds: 1500), () => finish(l));
+      }
+    }
+
+    void run(Future<Lyrics> f) {
+      open++;
+      f.then(take).catchError((_) {}).whenComplete(settle);
+    }
+
+    run(_lrclibGet(title, artist, t.seconds));
+    run(_lrclibSearch('$title $artist'));
+    if (title != t.title) run(_lrclibSearch(t.title));
+    if (t.id.startsWith('saavn:')) {
+      run(SaavnApi.lyrics(t.id.substring(6)).then((text) => text.trim().isEmpty ? const Lyrics() : Lyrics(plain: text.trim())));
+    }
+    run(_ovh(artist, title));
+    return done.future;
   }
 
   static String _cleanTitle(String s) {
@@ -51,7 +92,7 @@ class LyricsService {
 
   static Future<dynamic> _json(Uri uri) async {
     try {
-      final r = await http.get(uri, headers: {'User-Agent': _agent}).timeout(const Duration(seconds: 10));
+      final r = await http.get(uri, headers: {'User-Agent': _agent}).timeout(const Duration(seconds: 6));
       if (r.statusCode != 200) return null;
       return jsonDecode(utf8.decode(r.bodyBytes));
     } catch (_) {

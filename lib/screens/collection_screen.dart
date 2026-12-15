@@ -4,10 +4,12 @@ import '../models/track.dart';
 import '../services/player_service.dart';
 import '../services/saavn_api.dart';
 import '../services/user_service.dart';
+import '../widgets/album_backdrop.dart';
 import '../widgets/common.dart';
 import '../widgets/download_prompt.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/track_actions.dart';
+import '../widgets/toast.dart';
 
 class CollectionScreen extends StatefulWidget {
   final Collection? remote;
@@ -75,7 +77,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
     final name = await askName(context, initial: title, action: 'Save');
     if (name == null) return;
     await UserService.createPlaylistWith(name, l);
-    messenger.showSnackBar(SnackBar(content: Text('Saved $name to your library')));
+    messenger.toast(SnackBar(content: Text('Saved $name to your library')));
   }
 
   @override
@@ -87,9 +89,8 @@ class _CollectionScreenState extends State<CollectionScreen> {
       extendBodyBehindAppBar: true,
       appBar: AppBar(),
       bottomNavigationBar: const SafeArea(child: MiniPlayer()),
-      body: Tinted(
+      body: AlbumBackdrop(
         art: art,
-        height: 460,
         child: l == null
             ? const Center(child: CircularProgressIndicator())
             : ListView.builder(

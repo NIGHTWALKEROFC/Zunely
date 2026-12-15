@@ -101,7 +101,7 @@ class _KeycapState extends State<Keycap> {
     final s = Sonic.of(context);
     final enabled = widget.onTap != null;
     final shadows = widget.accent
-        ? [BoxShadow(color: cs.primary.withOpacity(_down ? 0.18 : 0.38), blurRadius: _down ? 6 : 18, offset: Offset(0, _down ? 1 : 5))]
+        ? [BoxShadow(color: const Color(0x66000000), offset: Offset(0, _down ? 0 : 3)), BoxShadow(color: const Color(0x33000000), blurRadius: _down ? 2 : 10, offset: Offset(0, _down ? 1 : 5))]
         : (_down ? s.keycapPress : s.keycapRest);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,

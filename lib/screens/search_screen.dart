@@ -83,7 +83,15 @@ class _SearchScreenState extends State<SearchScreen> {
       youtube = null;
       if (!live) suggestions = [];
     });
-    final r = await MusicApi.searchAll(q);
+    final r = await MusicApi.searchAll(q, onPartial: (b) {
+      if (mounted && _c.text.trim().toLowerCase() == q.toLowerCase()) {
+        setState(() {
+          bundle = b;
+          suggestions = [];
+          loading = false;
+        });
+      }
+    });
     if (!live && !r.isEmpty) await SearchHistory.add(q);
     if (mounted && _c.text.trim().toLowerCase() == q.toLowerCase()) {
       setState(() {

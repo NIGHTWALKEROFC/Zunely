@@ -8,6 +8,7 @@ import '../services/share_service.dart';
 import '../services/shared_playlists.dart';
 import '../services/user_service.dart';
 import 'track_actions.dart';
+import 'toast.dart';
 
 Future<void> showFolderSheet(BuildContext context, Playlist p) async {
   final folders = {for (final x in UserService.playlists.value) if (x.folder.isNotEmpty) x.folder}.toList()..sort();
@@ -60,7 +61,7 @@ Future<void> removeDuplicatesFlow(BuildContext context, Playlist p) async {
   final messenger = ScaffoldMessenger.of(context);
   final count = PlaylistTools.duplicateIndexes(p.tracks).length;
   if (count == 0) {
-    messenger.showSnackBar(const SnackBar(content: Text('No repeated songs found.')));
+    messenger.toast(const SnackBar(content: Text('No repeated songs found.')));
     return;
   }
   final ok = await showDialog<bool>(
@@ -76,7 +77,7 @@ Future<void> removeDuplicatesFlow(BuildContext context, Playlist p) async {
   );
   if (ok != true) return;
   final removed = await UserService.removeDuplicates(p.id);
-  messenger.showSnackBar(SnackBar(content: Text('Removed $removed ${removed == 1 ? 'song' : 'songs'}')));
+  messenger.toast(SnackBar(content: Text('Removed $removed ${removed == 1 ? 'song' : 'songs'}')));
 }
 
 Future<void> showExportSheet(BuildContext context, Playlist p) {
@@ -104,7 +105,7 @@ Future<void> showExportSheet(BuildContext context, Playlist p) {
           onTap: () async {
             Navigator.pop(sheet);
             await Clipboard.setData(ClipboardData(text: PlaylistTools.asText(p.name, p.tracks)));
-            messenger.showSnackBar(const SnackBar(content: Text('Song list copied')));
+            messenger.toast(const SnackBar(content: Text('Song list copied')));
           },
         ),
         ListTile(
@@ -165,7 +166,7 @@ Future<void> makeCollaborativeFlow(BuildContext context, Playlist p) async {
     await UserService.deletePlaylist(p.id);
     nav.pushReplacement(MaterialPageRoute(builder: (_) => CollabScreen(id: id)));
   } catch (_) {
-    messenger.showSnackBar(const SnackBar(content: Text('Could not make it collaborative. Try again.')));
+    messenger.toast(const SnackBar(content: Text('Could not make it collaborative. Try again.')));
   }
 }
 
@@ -199,6 +200,6 @@ Future<void> joinCollabFlow(BuildContext context, String id, String token) async
   if (r == 'ok' || r == 'already') {
     nav.push(MaterialPageRoute(builder: (_) => CollabScreen(id: id)));
   } else {
-    messenger.showSnackBar(SnackBar(content: Text(messages[r] ?? messages['error']!)));
+    messenger.toast(SnackBar(content: Text(messages[r] ?? messages['error']!)));
   }
 }

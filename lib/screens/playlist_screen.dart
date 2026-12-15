@@ -11,6 +11,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/playlist_actions.dart';
 import '../widgets/track_actions.dart';
 import 'playlist_builder_screen.dart';
+import '../widgets/toast.dart';
 
 class PlaylistScreen extends StatefulWidget {
   final String id;
@@ -26,7 +27,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
   void _undoBar(String text, VoidCallback undo) {
     final m = ScaffoldMessenger.of(context);
     m.clearSnackBars();
-    m.showSnackBar(SnackBar(
+    m.toast(SnackBar(
       content: Text(text),
       duration: const Duration(seconds: 6),
       action: SnackBarAction(label: 'Undo', onPressed: undo),
@@ -44,7 +45,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     await UserService.deletePlaylist(p.id);
     nav.pop();
     messenger.clearSnackBars();
-    messenger.showSnackBar(SnackBar(
+    messenger.toast(SnackBar(
       content: Text('Deleted ${p.name}'),
       duration: const Duration(seconds: 6),
       action: SnackBarAction(label: 'Undo', onPressed: () => UserService.restorePlaylist(p)),
@@ -78,7 +79,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     await UserService.addTracksToPlaylist(target, chosen);
     await UserService.removeIndexes(p.id, {..._picked});
     _stop();
-    messenger.showSnackBar(SnackBar(content: Text('Moved ${chosen.length} ${chosen.length == 1 ? 'song' : 'songs'}')));
+    messenger.toast(SnackBar(content: Text('Moved ${chosen.length} ${chosen.length == 1 ? 'song' : 'songs'}')));
   }
 
   Widget _pickRow(ColorScheme cs, Playlist p, int i) {

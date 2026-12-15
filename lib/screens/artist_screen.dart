@@ -7,6 +7,7 @@ import '../services/music_api.dart';
 import '../services/player_service.dart';
 import '../services/saavn_api.dart';
 import '../widgets/artist_avatar.dart';
+import '../widgets/album_backdrop.dart';
 import '../widgets/common.dart';
 import '../widgets/keycap.dart';
 import '../widgets/mini_player.dart';
@@ -201,9 +202,8 @@ class _ArtistScreenState extends State<ArtistScreen> {
       extendBodyBehindAppBar: true,
       appBar: AppBar(),
       bottomNavigationBar: const SafeArea(child: MiniPlayer()),
-      body: Tinted(
+      body: AlbumBackdrop(
         art: _picture,
-        height: 460,
         child: CustomScrollView(
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           slivers: [

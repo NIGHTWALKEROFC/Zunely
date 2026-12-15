@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'package:dart_des/dart_des.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/catalog.dart';
 import '../models/collection.dart';
 import '../models/track.dart';
 import 'settings_service.dart';
+import 'connectivity_service.dart';
 import 'source_health.dart';
 import 'suggest_service.dart';
 
@@ -100,6 +102,7 @@ class SaavnApi {
         return null;
       }
       SourceHealth.success('saavn');
+      ConnectivityService.i.reportOk();
       return jsonDecode(utf8.decode(r.bodyBytes));
     } catch (_) {
       SourceHealth.failure('saavn');
@@ -205,7 +208,66 @@ class SaavnApi {
 
   static Future<SaavnHome> home({List<String>? langs}) {
     final l = langs ?? languages;
-    return _homes.putIfAbsent(l.join(','), () => _loadHome(l));
+    final k = l.join(',');
+    return _homes.putIfAbsent(k, () => _homeWithDisk(k, l));
+  }
+
+  static Map<String, dynamic> _homeJson(SaavnHome h) => {
+        'trending': [for (final t in h.trending) t.toMap()],
+        'albums': [for (final c in h.albums) _collectionJson(c)],
+        'playlists': [for (final c in h.playlists) _collectionJson(c)],
+        'charts': [for (final c in h.charts) _collectionJson(c)],
+        'artists': [for (final a in h.artists) {'name': a.name, 'picture': a.picture, 'id': a.id}],
+      };
+
+  static Map<String, dynamic> _collectionJson(Collection c) =>
+      {'id': c.id, 'kind': c.kind, 'title': c.title, 'subtitle': c.subtitle, 'art': c.art};
+
+  static Collection _collectionFrom(dynamic m) => Collection(
+        id: '${m['id']}',
+        kind: '${m['kind']}',
+        title: '${m['title']}',
+        subtitle: '${m['subtitle'] ?? ''}',
+        art: '${m['art'] ?? ''}',
+      );
+
+  static SaavnHome _homeFrom(Map<String, dynamic> j) => SaavnHome(
+        trending: [for (final t in (j['trending'] ?? []) as List) Track.fromMap(Map<String, dynamic>.from(t as Map))],
+        albums: [for (final c in (j['albums'] ?? []) as List) _collectionFrom(c)],
+        playlists: [for (final c in (j['playlists'] ?? []) as List) _collectionFrom(c)],
+        charts: [for (final c in (j['charts'] ?? []) as List) _collectionFrom(c)],
+        artists: [for (final a in (j['artists'] ?? []) as List) ArtistPick('${a['name']}', '${a['picture'] ?? ''}', id: '${a['id'] ?? ''}')],
+      );
+
+  static Future<SaavnHome> _homeWithDisk(String key, List<String> langs) async {
+    final p = await SharedPreferences.getInstance();
+    final slot = 'saavn_home:$key';
+    SaavnHome? disk;
+    final raw = p.getString(slot);
+    final age = DateTime.now().millisecondsSinceEpoch - (p.getInt('$slot:at') ?? 0);
+    if (raw != null) {
+      try {
+        disk = _homeFrom(Map<String, dynamic>.from(jsonDecode(raw) as Map));
+      } catch (_) {}
+    }
+    Future<SaavnHome> fresh() async {
+      final h = await _loadHome(langs);
+      if (h.albums.isNotEmpty || h.trending.isNotEmpty) {
+        await p.setString(slot, jsonEncode(_homeJson(h)));
+        await p.setInt('$slot:at', DateTime.now().millisecondsSinceEpoch);
+      }
+      return h;
+    }
+
+    if (disk != null && age < 12 * 3600 * 1000) {
+      if (age > 20 * 60 * 1000) {
+        fresh().then((h) => _homes[key] = Future.value(h)).catchError((_) => const SaavnHome());
+      }
+      return disk;
+    }
+    final h = await fresh();
+    if (h.albums.isEmpty && h.trending.isEmpty && disk != null) return disk;
+    return h;
   }
 
   static Future<SaavnHome> _loadHome(List<String> langs) async {

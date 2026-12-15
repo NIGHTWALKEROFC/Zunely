@@ -19,18 +19,25 @@ class ReferralService {
   static Future<String> ensureCode() async {
     final snap = await UserService.doc.get();
     final existing = '${snap.data()?['refCode'] ?? ''}';
-    if (valid(existing)) return existing;
+    if (valid(existing)) {
+      final doc = await _db.doc('referrals/$existing').get();
+      if (doc.exists) return existing;
+    }
     final rnd = Random.secure();
-    for (var attempt = 0; attempt < 5; attempt++) {
+    Object? last;
+    for (var attempt = 0; attempt < 4; attempt++) {
       final code = String.fromCharCodes([for (var i = 0; i < 8; i++) _alphabet.codeUnitAt(rnd.nextInt(_alphabet.length))]);
-      if ((await _db.doc('referrals/$code').get()).exists) continue;
       final batch = _db.batch();
       batch.update(UserService.doc, {'refCode': code});
       batch.set(_db.doc('referrals/$code'), {'owner': UserService.user.uid, 'count': 0});
-      await batch.commit();
-      return code;
+      try {
+        await batch.commit();
+        return code;
+      } catch (e) {
+        last = e;
+      }
     }
-    throw Exception('code');
+    throw last ?? Exception('code');
   }
 
   static Future<int> joined(String code) async {

@@ -5,8 +5,9 @@ import '../services/import_service.dart';
 import '../widgets/playlist_actions.dart';
 import '../services/shared_playlists.dart';
 import '../services/user_service.dart';
+import '../widgets/import_help.dart';
 import '../widgets/keycap.dart';
-import 'playlist_screen.dart';
+import '../widgets/toast.dart';
 
 class ImportScreen extends StatefulWidget {
   const ImportScreen({super.key});
@@ -77,10 +78,14 @@ class _ImportScreenState extends State<ImportScreen> {
           });
         }
       });
-      final id = await UserService.createPlaylistWith(r.name, r.tracks);
+      await UserService.createPlaylistWith(r.name, r.tracks);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Imported ${r.tracks.length} of ${r.total} songs from ${r.source}')));
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => PlaylistScreen(id: id)));
+      final missing = r.missing;
+      final text = missing == 0
+          ? 'All ${r.tracks.length} songs imported from ${r.source}'
+          : '${r.tracks.length - missing} songs imported from ${r.source}, $missing unavailable';
+      ScaffoldMessenger.of(context).toast(SnackBar(content: Text(text)));
+      Navigator.pop(context, true);
       return;
     } on ImportException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -170,8 +175,17 @@ class _ImportScreenState extends State<ImportScreen> {
             ),
         ]),
         const SizedBox(height: 18),
-        Text('The playlist must be public. Songs that cannot be matched are skipped.',
+        Text('The playlist must be public. Songs that cannot be matched are shown as unavailable.',
             style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5)),
+        const SizedBox(height: 14),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => showImportHelp(context),
+            icon: const Icon(Icons.help_outline_rounded, size: 20),
+            label: const Text('Need help?'),
+          ),
+        ),
       ]),
     );
   }

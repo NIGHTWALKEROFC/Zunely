@@ -11,6 +11,7 @@ import '../services/user_service.dart';
 import '../services/ranking.dart';
 import '../services/share_service.dart';
 import 'common.dart';
+import 'toast.dart';
 
 Future<String?> askName(
   BuildContext context, {
@@ -50,7 +51,7 @@ void showAddToPlaylist(BuildContext context, Track track) {
                   if (name == null) return;
                   await UserService.createPlaylist(name, first: track);
                   if (sheet.mounted) Navigator.pop(sheet);
-                  messenger.showSnackBar(SnackBar(content: Text('Added to $name')));
+                  messenger.toast(SnackBar(content: Text('Added to $name')));
                 },
               ),
               for (final p in lists)
@@ -62,7 +63,7 @@ void showAddToPlaylist(BuildContext context, Track track) {
                   onTap: () async {
                     Navigator.pop(sheet);
                     await UserService.addToPlaylist(p.id, track);
-                    messenger.showSnackBar(SnackBar(content: Text('Added to ${p.name}')));
+                    messenger.toast(SnackBar(content: Text('Added to ${p.name}')));
                   },
                 ),
               for (final c in CollabService.i.list)
@@ -75,9 +76,9 @@ void showAddToPlaylist(BuildContext context, Track track) {
                     Navigator.pop(sheet);
                     try {
                       final n = await CollabService.i.addTracks(c.id, [track]);
-                      messenger.showSnackBar(SnackBar(content: Text(n == 0 ? 'Already in ${c.name}' : 'Added to ${c.name}')));
+                      messenger.toast(SnackBar(content: Text(n == 0 ? 'Already in ${c.name}' : 'Added to ${c.name}')));
                     } catch (_) {
-                      messenger.showSnackBar(const SnackBar(content: Text('Could not add it. Try again.')));
+                      messenger.toast(const SnackBar(content: Text('Could not add it. Try again.')));
                     }
                   },
                 ),
@@ -94,15 +95,15 @@ Future<void> toggleDownload(BuildContext context, Track track) async {
   final ds = DownloadService.i;
   if (ds.isDownloaded(track.id)) {
     await ds.remove(track.id);
-    messenger.showSnackBar(const SnackBar(content: Text('Download removed')));
+    messenger.toast(const SnackBar(content: Text('Download removed')));
     return;
   }
   ds.enqueue([track]);
-  messenger.showSnackBar(SnackBar(content: Text('Added ${track.title} to downloads')));
+  messenger.toast(SnackBar(content: Text('Added ${track.title} to downloads')));
 }
 
 Future<void> startRadio(BuildContext context, Track t) async {
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Starting ${t.title} radio')));
+  ScaffoldMessenger.of(context).toast(SnackBar(content: Text('Starting ${t.title} radio')));
   final more = await MusicApi.related(t);
   await PlayerService.i.play([t, ...more.where((x) => x.id != t.id)], 0);
 }
@@ -153,7 +154,7 @@ void showTrackActions(BuildContext context, Track track, {VoidCallback? onRemove
           onTap: () {
             Navigator.pop(sheet);
             PlayerService.i.playNext(track);
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Will play next')));
+            ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('Will play next')));
           },
         ),
         ListTile(
@@ -162,7 +163,7 @@ void showTrackActions(BuildContext context, Track track, {VoidCallback? onRemove
           onTap: () {
             Navigator.pop(sheet);
             PlayerService.i.addToQueue(track);
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Added to queue')));
+            ScaffoldMessenger.of(context).toast(const SnackBar(content: Text('Added to queue')));
           },
         ),
         ListTile(
@@ -232,7 +233,7 @@ Future<void> showAddManyToPlaylist(BuildContext context, List<Track> tracks, {St
                 if (n == null) return;
                 await UserService.createPlaylistWith(n, tracks);
                 if (sheet.mounted) Navigator.pop(sheet);
-                messenger.showSnackBar(SnackBar(content: Text('Saved ${tracks.length} songs to $n')));
+                messenger.toast(SnackBar(content: Text('Saved ${tracks.length} songs to $n')));
               },
             ),
             for (final p in lists)
@@ -243,7 +244,7 @@ Future<void> showAddManyToPlaylist(BuildContext context, List<Track> tracks, {St
                 onTap: () async {
                   final n = await UserService.addTracksToPlaylist(p.id, tracks);
                   if (sheet.mounted) Navigator.pop(sheet);
-                  messenger.showSnackBar(SnackBar(content: Text('Added $n songs to ${p.name}')));
+                  messenger.toast(SnackBar(content: Text('Added $n songs to ${p.name}')));
                 },
               ),
             for (final c in CollabService.i.list)
@@ -255,9 +256,9 @@ Future<void> showAddManyToPlaylist(BuildContext context, List<Track> tracks, {St
                   try {
                     final n = await CollabService.i.addTracks(c.id, tracks);
                     if (sheet.mounted) Navigator.pop(sheet);
-                    messenger.showSnackBar(SnackBar(content: Text('Added $n songs to ${c.name}')));
+                    messenger.toast(SnackBar(content: Text('Added $n songs to ${c.name}')));
                   } catch (_) {
-                    messenger.showSnackBar(const SnackBar(content: Text('Could not add them. Try again.')));
+                    messenger.toast(const SnackBar(content: Text('Could not add them. Try again.')));
                   }
                 },
               ),
